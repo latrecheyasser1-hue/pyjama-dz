@@ -568,7 +568,395 @@ function ProductCardItem({ product, onSelect, onCategorySelect, categoriesList, 
   );
 }
 
-function ProductDetailPage({ product, products, categoriesList, onBack, onAddToCart, onCategorySelect, isHotSale = false }) {
+const checkIsBureauDelivery = (deliveryMode) => {
+  const m = (deliveryMode || '').toLowerCase();
+  return m.includes('bureau') || m.includes('المكتب') || m.includes('مكتب');
+};
+
+const getDeliveryOfficesForWilaya = (wilaya, deliveryCompany) => {
+  if (!wilaya) return [];
+  const nameAr = wilaya.split('-')[1]?.trim() || wilaya;
+  const isZR = (deliveryCompany || '').toLowerCase().includes('zr');
+
+  if (isZR) {
+    const zrHubs = getZRAgenciesForWilaya(wilaya);
+    if (zrHubs && zrHubs.length > 0) {
+      return zrHubs.map(h => `${h.name}`);
+    }
+    return [`مكتب ZR Express الرئيسي (${nameAr})`];
+  }
+
+  const yalAgencies = getAgenciesForWilaya(wilaya);
+  if (yalAgencies && yalAgencies.length > 0) {
+    return yalAgencies.map(a => `${a.name}`);
+  }
+
+  return [`مكتب ياليدين الرئيسي (${nameAr})`];
+};
+
+const computeShippingFees = ({ wilaya, deliveryMode, deliveryCompany, subtotal = 0 }) => {
+  const isBureau = checkIsBureauDelivery(deliveryMode);
+  if (Number(subtotal || 0) >= 10000) {
+    return { isBureau, isFreeShipping: true, yalidineRate: 0, zrRate: 0, deliveryFee: 0 };
+  }
+  if (!wilaya) {
+    return { isBureau, isFreeShipping: false, yalidineRate: 0, zrRate: 0, deliveryFee: 0 };
+  }
+
+  const codeMatch = wilaya.match(/^(\d{2})/);
+  const wilayaCode = codeMatch ? codeMatch[1] : null;
+  const wilayaRateData = CHLEF_DELIVERY_RATES.find(w => w.code === (wilayaCode || '16'));
+  const targetType = isBureau ? 'Au bureau' : 'À domicile';
+
+  const lookupRate = (providerKey) => {
+    const opt = wilayaRateData?.options?.find(o => o.provider.toLowerCase().includes(providerKey) && o.type === targetType);
+    return opt ? Number(opt.price || 0) : 0;
+  };
+
+  const yalidineRate = lookupRate('yalidine');
+  const zrRate = lookupRate('zr');
+
+  let deliveryFee = 0;
+  const matchedWilaya = wilayaCode ? CHLEF_DELIVERY_RATES.find(w => w.code === wilayaCode) : null;
+  if (matchedWilaya && Array.isArray(matchedWilaya.options) && deliveryMode && deliveryCompany) {
+    const providerName = (deliveryCompany || '').toLowerCase().includes('zr') ? 'ZR Express' : 'Yalidine Express';
+    const matchedOption = matchedWilaya.options.find(
+      opt => opt.provider.toLowerCase() === providerName.toLowerCase() && opt.type === targetType
+    );
+    if (matchedOption) {
+      deliveryFee = Number(matchedOption.price || 0);
+    } else {
+      const fallbackOption = matchedWilaya.options.find(opt => opt.type === targetType);
+      deliveryFee = fallbackOption ? Number(fallbackOption.price || 0) : Number(matchedWilaya.options[0]?.price || 500);
+    }
+  }
+
+  return { isBureau, isFreeShipping: false, yalidineRate, zrRate, deliveryFee };
+};
+
+/**
+ * Shared delivery & customer checkout fields used by both the Cart Drawer and the Direct PDP Express Form.
+ */
+function DeliveryFormFields({
+  clientName,
+  setClientName,
+  phone,
+  setPhone,
+  wilaya,
+  setWilaya,
+  commune,
+  setCommune,
+  availableCommunes,
+  deliveryCompany,
+  setDeliveryCompany,
+  deliveryMode,
+  setDeliveryMode,
+  selectedOffice,
+  setSelectedOffice,
+  availableOfficesForWilaya,
+  isBureauDelivery,
+  yalidineRate,
+  zrRate,
+  deliveryFee,
+  subtotal,
+  itemsSummaryLabel,
+  compact = false
+}) {
+  const gapMb = compact ? '12px' : '18px';
+  const inputPad = compact ? '10px 13px' : '12px 16px';
+  const inputFont = compact ? '0.94rem' : '1rem';
+
+  return (
+    <>
+      <div style={compact ? { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(175px, 1fr))', gap: '10px', marginBottom: gapMb } : undefined}>
+        <div className="form-group" style={{ marginBottom: compact ? 0 : gapMb }}>
+          <label className="form-label" style={{ fontWeight: 700, fontSize: compact ? '0.84rem' : undefined }}>الإسم واللقب (Nom et Prénom) *</label>
+          <input
+            type="text"
+            required
+            placeholder="مثال: ياسمين بن علي"
+            className="form-input"
+            style={{ padding: inputPad, fontSize: inputFont, width: '100%', boxSizing: 'border-box' }}
+            value={clientName}
+            onChange={(e) => {
+              setClientName(e.target.value);
+              try { localStorage.setItem('customer_name', e.target.value); } catch (err) {}
+            }}
+          />
+        </div>
+
+        <div className="form-group" style={{ marginBottom: compact ? 0 : gapMb }}>
+          <label className="form-label" style={{ fontWeight: 700, fontSize: compact ? '0.84rem' : undefined }}>رقم الهاتف (واتساب) *</label>
+          <input
+            type="tel"
+            required
+            placeholder={compact ? 'مثال: 0771335039' : 'مثال: 0771335039 (10 أرقام)'}
+            className="form-input"
+            style={{ padding: inputPad, fontSize: inputFont, direction: 'ltr', textAlign: 'left', width: '100%', boxSizing: 'border-box' }}
+            value={phone}
+            onChange={(e) => {
+              const cleaned = sanitizeAlgerianPhone(e.target.value);
+              setPhone(cleaned);
+              try { localStorage.setItem('customer_phone', cleaned); } catch (err) {}
+            }}
+            maxLength={10}
+          />
+        </div>
+      </div>
+
+      <div style={compact ? { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(175px, 1fr))', gap: '10px', marginBottom: gapMb } : undefined}>
+        <div className="form-group" style={{ marginBottom: compact ? 0 : gapMb }}>
+          <label className="form-label" style={{ fontWeight: 700, fontSize: compact ? '0.84rem' : undefined }}>الولاية (Wilaya) *</label>
+          <select
+            className="form-select"
+            style={{ padding: inputPad, fontSize: inputFont, fontWeight: 700, width: '100%', boxSizing: 'border-box' }}
+            value={wilaya}
+            onChange={(e) => {
+              setWilaya(e.target.value);
+              try { localStorage.setItem('customer_wilaya', e.target.value); } catch (err) {}
+            }}
+          >
+            {ALGERIA_WILAYAS.map(w => (
+              <option key={w} value={w}>{w}</option>
+            ))}
+          </select>
+        </div>
+
+        <div className="form-group" style={{ marginBottom: compact ? 0 : gapMb }}>
+          <label className="form-label" style={{ fontWeight: 700, fontSize: compact ? '0.84rem' : undefined }}>البلدية (Commune) *</label>
+          <select
+            className="form-select"
+            style={{ padding: inputPad, fontSize: inputFont, width: '100%', boxSizing: 'border-box' }}
+            value={commune}
+            onChange={(e) => {
+              setCommune(e.target.value);
+              try { localStorage.setItem('customer_commune', e.target.value); } catch (err) {}
+            }}
+            required
+          >
+            {availableCommunes.length > 0 ? (
+              availableCommunes.map(c => (
+                <option key={c} value={c}>{c}</option>
+              ))
+            ) : (
+              <option value={commune}>{commune || '-- اختر البلدية --'}</option>
+            )}
+          </select>
+        </div>
+      </div>
+
+      {/* 1. Delivery Company Selection */}
+      <div className="form-group" style={{ marginBottom: gapMb }}>
+        <label className="form-label" style={{ fontWeight: 800, color: 'var(--burgundy)', fontSize: compact ? '0.86rem' : undefined, display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+          <span>🚚 شركة التوصيل (Société de Livraison) *</span>
+          {!deliveryCompany && <span style={{ fontSize: '0.76rem', color: '#E11D48', fontWeight: 800 }}>يرجى الاختيار 👇</span>}
+        </label>
+
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px', marginTop: '6px' }}>
+          {[
+            { id: 'yalidine', label: '📦 Yalidine Express', rate: yalidineRate },
+            { id: 'zrexpress', label: '⚡ ZR Express', rate: zrRate }
+          ].map(opt => {
+            const isSelected = deliveryCompany === opt.id;
+            return (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => {
+                  setDeliveryCompany(opt.id);
+                  setSelectedOffice('');
+                }}
+                style={{
+                  padding: compact ? '10px 8px' : '14px 10px',
+                  borderRadius: compact ? '12px' : '14px',
+                  border: isSelected ? '2.5px solid var(--burgundy)' : '1.5px solid #E2E8F0',
+                  background: isSelected ? '#FFF5F7' : '#FFFFFF',
+                  color: isSelected ? 'var(--burgundy)' : '#475569',
+                  boxShadow: isSelected ? '0 4px 14px rgba(128, 0, 32, 0.15)' : 'none',
+                  fontWeight: 800,
+                  fontSize: compact ? '0.86rem' : '0.94rem',
+                  cursor: 'pointer',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  alignItems: 'center',
+                  gap: '3px',
+                  transition: 'all 0.2s ease',
+                  position: 'relative'
+                }}
+              >
+                <span style={{ fontWeight: 900 }}>{opt.label}</span>
+                <span style={{ fontSize: compact ? '0.84rem' : '0.92rem', color: '#059669', fontWeight: 900, direction: 'ltr' }}>
+                  {subtotal >= 10000 ? 'مجاني (0 DA)' : (opt.rate > 0 ? `${formatPrice(opt.rate)} DA` : 'حسب الولاية')}
+                </span>
+                {isSelected && (
+                  <span style={{ position: 'absolute', top: 5, right: 7, fontSize: '0.82rem' }}>✅</span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* 2. Delivery Mode Selection */}
+      <div className="form-group" style={{ marginBottom: gapMb }}>
+        <label className="form-label" style={{ fontWeight: 800, color: 'var(--burgundy)', fontSize: compact ? '0.86rem' : undefined, display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+          <span>📍 نوع التوصيل (Mode de Livraison) *</span>
+          {!deliveryMode && <span style={{ fontSize: '0.76rem', color: '#E11D48', fontWeight: 800 }}>يرجى الاختيار 👇</span>}
+        </label>
+
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px', marginTop: '6px' }}>
+          <button
+            type="button"
+            onClick={() => setDeliveryMode('Livraison Domicile (توصيل للمنزل)')}
+            style={{
+              padding: compact ? '10px 8px' : '14px 10px',
+              borderRadius: compact ? '12px' : '14px',
+              border: deliveryMode.includes('Domicile') ? '2.5px solid var(--burgundy)' : '1.5px solid #E2E8F0',
+              background: deliveryMode.includes('Domicile') ? '#FFF5F7' : '#FFFFFF',
+              color: deliveryMode.includes('Domicile') ? 'var(--burgundy)' : '#475569',
+              boxShadow: deliveryMode.includes('Domicile') ? '0 4px 14px rgba(128, 0, 32, 0.15)' : 'none',
+              fontWeight: 800,
+              fontSize: compact ? '0.86rem' : '0.94rem',
+              cursor: 'pointer',
+              display: 'flex',
+              flexDirection: 'column',
+              alignItems: 'center',
+              gap: '3px',
+              transition: 'all 0.2s ease',
+              position: 'relative'
+            }}
+          >
+            <span style={{ fontSize: compact ? '1.25rem' : '1.5rem' }}>🏠</span>
+            <span>لباب المنزل</span>
+            <span style={{ fontSize: '0.72rem', color: deliveryMode.includes('Domicile') ? 'var(--burgundy)' : '#64748B', fontWeight: 700 }}>Livraison Domicile</span>
+            {deliveryMode.includes('Domicile') && (
+              <span style={{ position: 'absolute', top: 5, right: 7, fontSize: '0.82rem' }}>✅</span>
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setDeliveryMode('Livraison Bureau (توصيل للمكتب)')}
+            style={{
+              padding: compact ? '10px 8px' : '14px 10px',
+              borderRadius: compact ? '12px' : '14px',
+              border: isBureauDelivery ? '2.5px solid var(--burgundy)' : '1.5px solid #E2E8F0',
+              background: isBureauDelivery ? '#FFF5F7' : '#FFFFFF',
+              color: isBureauDelivery ? 'var(--burgundy)' : '#475569',
+              boxShadow: isBureauDelivery ? '0 4px 14px rgba(128, 0, 32, 0.15)' : 'none',
+              fontWeight: 800,
+              fontSize: compact ? '0.86rem' : '0.94rem',
+              cursor: 'pointer',
+              display: 'flex',
+              flexDirection: 'column',
+              alignItems: 'center',
+              gap: '3px',
+              transition: 'all 0.2s ease',
+              position: 'relative'
+            }}
+          >
+            <span style={{ fontSize: compact ? '1.25rem' : '1.5rem' }}>🏢</span>
+            <span>من المكتب / الفرع</span>
+            <span style={{ fontSize: '0.72rem', color: isBureauDelivery ? 'var(--burgundy)' : '#64748B', fontWeight: 700 }}>Stop Desk</span>
+            {isBureauDelivery && (
+              <span style={{ position: 'absolute', top: 5, right: 7, fontSize: '0.82rem' }}>✅</span>
+            )}
+          </button>
+        </div>
+      </div>
+
+      {/* 3. Stop Desk Agency Selection */}
+      {isBureauDelivery && (
+        <div className="form-group animate-fade-up" style={{ marginBottom: gapMb, background: '#EFF6FF', border: '1.5px solid #93C5FD', padding: compact ? '12px' : '14px', borderRadius: compact ? '12px' : '14px' }}>
+          <label className="form-label" style={{ fontWeight: 800, color: '#1E40AF', fontSize: compact ? '0.84rem' : undefined, display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+            <span style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+              🏢 تحديد مكتب / فرع {deliveryCompany === 'zrexpress' ? 'ZR Express' : 'Yalidine'} *
+            </span>
+            {!selectedOffice && <span style={{ fontSize: '0.75rem', color: '#E11D48', fontWeight: 800 }}>يرجى التحديد 👇</span>}
+          </label>
+          <select
+            className="form-select"
+            style={{
+              padding: inputPad,
+              fontSize: compact ? '0.88rem' : '0.95rem',
+              borderColor: !selectedOffice ? '#F43F5E' : '#60A5FA',
+              background: !selectedOffice ? '#FFF1F2' : '#FFFFFF',
+              fontWeight: 800,
+              marginTop: '6px',
+              color: '#1E293B',
+              width: '100%',
+              boxSizing: 'border-box',
+              boxShadow: !selectedOffice ? '0 0 0 2px rgba(244, 63, 94, 0.15)' : 'none'
+            }}
+            value={selectedOffice}
+            onChange={(e) => setSelectedOffice(e.target.value)}
+            required={isBureauDelivery}
+          >
+            <option value="">-- اختر مكتب / فرع الاستلام * --</option>
+            {availableOfficesForWilaya.map((officeOption, idx) => (
+              <option key={idx} value={officeOption}>
+                {officeOption}
+              </option>
+            ))}
+          </select>
+          <span style={{ fontSize: '0.76rem', color: !selectedOffice ? '#E11D48' : '#2563EB', marginTop: '5px', display: 'block', fontWeight: 700 }}>
+            {!selectedOffice
+              ? '⚠️ إجباري: يجب اختيار المكتب أو الفرع الذي ترغب في استلام الطرد منه.'
+              : 'ℹ️ سيصلك الطرد إلى هذا المكتب ويمكنك استلامه والدفع مباشرة عند وصوله.'}
+          </span>
+        </div>
+      )}
+
+      {/* Live Order & Delivery Calculation Summary */}
+      <div style={{
+        marginTop: compact ? '12px' : '24px',
+        background: 'linear-gradient(135deg, #FFF9FA 0%, #FFF5F7 100%)',
+        border: compact ? '1.5px solid #FBCFE8' : '2px solid #FBCFE8',
+        borderRadius: compact ? '14px' : '16px',
+        padding: compact ? '14px' : '20px',
+        boxShadow: '0 4px 15px rgba(128, 0, 32, 0.05)'
+      }}>
+        <h4 style={{ fontSize: compact ? '0.9rem' : '1rem', fontWeight: 900, color: 'var(--burgundy)', margin: compact ? '0 0 10px 0' : '0 0 14px 0', display: 'flex', alignItems: 'center', gap: '8px' }}>
+          💳 تفاصيل الحساب ومبلغ الطلبية مع التوصيل
+        </h4>
+
+        <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '6px', fontSize: compact ? '0.88rem' : '0.95rem', color: '#475569' }}>
+          <span>{itemsSummaryLabel}:</span>
+          <strong style={{ color: '#1E293B', direction: 'ltr' }}>{formatPrice(subtotal)} DA</strong>
+        </div>
+
+        <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '10px', fontSize: compact ? '0.88rem' : '0.95rem', color: '#475569' }}>
+          <span>سعر التوصيل ({wilaya.split('-')[1]?.trim() || wilaya}):</span>
+          {subtotal >= 10000 ? (
+            <strong style={{ color: '#059669', fontSize: compact ? '0.92rem' : '1.05rem' }}>
+              مجاني 🎉
+            </strong>
+          ) : (!deliveryMode || !deliveryCompany) ? (
+            <span style={{ color: '#E11D48', fontSize: compact ? '0.8rem' : '0.85rem', fontWeight: 800 }}>يرجى اختيار نوع وشركة التوصيل</span>
+          ) : (
+            <strong style={{ color: '#059669', fontSize: compact ? '0.95rem' : '1.05rem', direction: 'ltr' }}>
+              {deliveryFee > 0 ? `+${formatPrice(deliveryFee)} DA` : 'مجاني'}
+            </strong>
+          )}
+        </div>
+
+        <div style={{ borderTop: '2px dashed #F472B6', paddingTop: '10px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+          <div>
+            <span style={{ fontSize: compact ? '0.92rem' : '1rem', fontWeight: 900, color: '#1E293B', display: 'block' }}>المبلغ الإجمالي عند الاستلام:</span>
+            <span style={{ fontSize: '0.76rem', color: '#64748B' }}>
+              {deliveryMode ? (isBureauDelivery ? 'استلام من المكتب' : 'توصيل لباب المنزل') : 'الدفع نقداً عند الاستلام'}
+            </span>
+          </div>
+          <span style={{ fontSize: compact ? '1.28rem' : '1.45rem', fontWeight: 900, color: 'var(--burgundy-dark)', direction: 'ltr' }}>
+            {formatPrice(subtotal + deliveryFee)} DA
+          </span>
+        </div>
+      </div>
+    </>
+  );
+}
+
+function ProductDetailPage({ product, products, categoriesList, onBack, onAddToCart, onCategorySelect, isHotSale = false, expressOrderProps = null, onSubmitDirectOrder = null }) {
   const isHotSaleItem = Boolean(
     isHotSale ||
     product?.isHotSale ||
@@ -599,19 +987,54 @@ function ProductDetailPage({ product, products, categoriesList, onBack, onAddToC
   const [selectedSize, setSelectedSize] = useState(null);
   const [quantity, setQuantity] = useState(1);
   const [activeImageIdx, setActiveImageIdx] = useState(0);
-  
-  useEffect(() => {
-    window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
-    if (document.documentElement) document.documentElement.scrollTop = 0;
-    if (document.body) document.body.scrollTop = 0;
-    window.scrollTo(0, 0);
-  }, [product?.id]);
+  const [isSubmittingExpress, setIsSubmittingExpress] = useState(false);
+  const [expressOrderSuccess, setExpressOrderSuccess] = useState(null);
 
   const [waitlistName, setWaitlistName] = useState('');
   const [waitlistWhatsapp, setWaitlistWhatsapp] = useState('');
   const [isWaitlistSubmitting, setIsWaitlistSubmitting] = useState(false);
   const [waitlistSuccess, setWaitlistSuccess] = useState(false);
   const [showWaitlistForm, setShowWaitlistForm] = useState(false);
+
+  useEffect(() => {
+    window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
+    if (document.documentElement) document.documentElement.scrollTop = 0;
+    if (document.body) document.body.scrollTop = 0;
+    window.scrollTo(0, 0);
+    setSelectedVariantIdx(null);
+    setSelectedSize(null);
+    setQuantity(1);
+    setActiveImageIdx(0);
+    setShowWaitlistForm(false);
+    setWaitlistSuccess(false);
+    setExpressOrderSuccess(null);
+  }, [product?.id]);
+
+  const bulkPrice5 = useMemo(() => {
+    if (!product?.description) return 0;
+    try {
+      const parts = product.description.split('|||');
+      if (parts[1]) {
+        const meta = JSON.parse(parts[1]);
+        return Number(meta.bulkPrice5 || 0);
+      }
+    } catch (e) {}
+    return 0;
+  }, [product?.description]);
+
+  const effectiveUnitPrice = (bulkPrice5 > 0 && quantity >= 5) ? bulkPrice5 : Number(product?.price || 0);
+  const expressSubtotal = effectiveUnitPrice * quantity;
+  const expressShipping = useMemo(() => {
+    if (!expressOrderProps) {
+      return { isBureau: false, isFreeShipping: false, yalidineRate: 0, zrRate: 0, deliveryFee: 0 };
+    }
+    return computeShippingFees({
+      wilaya: expressOrderProps.wilaya,
+      deliveryMode: expressOrderProps.deliveryMode,
+      deliveryCompany: expressOrderProps.deliveryCompany,
+      subtotal: expressSubtotal
+    });
+  }, [expressOrderProps?.wilaya, expressOrderProps?.deliveryMode, expressOrderProps?.deliveryCompany, expressSubtotal]);
 
   const linkedProducts = useMemo(() => {
     if (!product || !product.description || !Array.isArray(products)) return [];
@@ -696,16 +1119,18 @@ function ProductDetailPage({ product, products, categoriesList, onBack, onAddToC
     ? product.images 
     : [product?.image || ''];
 
-  const handleAdd = () => {
+  const validateVariantAndStock = () => {
     if (colorVariants.length > 0 && selectedVariantIdx === null) {
       showToast("يرجى اختيار اللون أولاً / Veuillez choisir une couleur", "error");
-      return;
+      document.getElementById('pdp-color-section')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      return { ok: false };
     }
     if (selectedSize === null) {
       showToast("يرجى اختيار المقاس أولاً / Veuillez choisir une taille", "error");
-      return;
+      document.getElementById('pdp-size-section')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      return { ok: false };
     }
-    
+
     // Check stock zero & max limit logic
     let currentSizeStock = null;
     if (activeVariant?.stock && typeof activeVariant.stock === 'object') {
@@ -715,16 +1140,22 @@ function ProductDetailPage({ product, products, categoriesList, onBack, onAddToC
     }
 
     const isZeroStock = currentSizeStock !== null && currentSizeStock <= 0;
-
     if (isZeroStock) {
       setShowWaitlistForm(true);
-      return;
+      return { ok: false };
     }
 
     if (currentSizeStock !== null && currentSizeStock > 0 && quantity > currentSizeStock) {
       showToast(`عذراً، الكمية المتوفرة حالياً في المخزون لهذا المقاس هي ${currentSizeStock} قطعة فقط!`, "error");
-      return;
+      return { ok: false };
     }
+
+    return { ok: true };
+  };
+
+  const handleAdd = () => {
+    const check = validateVariantAndStock();
+    if (!check.ok) return;
 
     onAddToCart(product, selectedVariantIdx !== null ? selectedVariantIdx : 0, {
       color: activeVariant ? activeVariant.color : 'Couleur Standard',
@@ -733,6 +1164,47 @@ function ProductDetailPage({ product, products, categoriesList, onBack, onAddToC
       image: activeVariant?.image || allImages[activeImageIdx] || product.image,
       qty: quantity
     });
+  };
+
+  const handleExpressSubmit = async (e) => {
+    e.preventDefault();
+    if (isSubmittingExpress) return;
+
+    const check = validateVariantAndStock();
+    if (!check.ok) return;
+    if (!onSubmitDirectOrder) return;
+
+    setIsSubmittingExpress(true);
+    try {
+      const selectedColor = activeVariant ? activeVariant.color : 'Couleur Standard';
+      const itemLabel = (selectedColor && selectedColor !== 'Standard' && selectedColor !== 'Couleur Standard')
+        ? `${product.title} (${selectedColor})`
+        : product.title;
+
+      const orderItems = [{
+        productId: product.id,
+        product: itemLabel,
+        color: selectedColor,
+        size: selectedSize,
+        qty: quantity,
+        price: effectiveUnitPrice,
+        barcode: product.barcode || ''
+      }];
+
+      const res = await onSubmitDirectOrder({
+        orderItems,
+        subtotal: expressSubtotal,
+        deliveryFee: expressShipping.deliveryFee
+      });
+
+      if (res) {
+        setExpressOrderSuccess(res);
+        setQuantity(1);
+        showToast("✅ تم تسجيل طلبيتك بنجاح! سنتصل بك لتأكيد الإرسال.", "success");
+      }
+    } finally {
+      setIsSubmittingExpress(false);
+    }
   };
 
   return (
@@ -925,27 +1397,12 @@ function ProductDetailPage({ product, products, categoriesList, onBack, onAddToC
             </div>
           </div>
 
-          {(() => {
-            let bulkPrice5 = 0;
-            if (product.description) {
-              try {
-                const parts = product.description.split('|||');
-                if (parts[1]) {
-                  const meta = JSON.parse(parts[1]);
-                  bulkPrice5 = Number(meta.bulkPrice5 || 0);
-                }
-              } catch(e) {}
-            }
-            if (bulkPrice5 > 0) {
-              return (
-                <div style={{ background: '#FDF2F8', color: '#DB2777', padding: '10px 16px', borderRadius: '12px', fontSize: '0.9rem', fontWeight: 850, border: '1px solid #FBCFE8', display: 'inline-flex', alignItems: 'center', gap: '8px', marginTop: '4px', marginBottom: '12px', width: '100%', justifyContent: 'space-between' }}>
-                  <span>🎁 عرض خاص:</span>
-                  <span><strong style={{ direction: 'ltr', display: 'inline-block' }}>{formatPrice(bulkPrice5)} DA</strong> للقطعة عند شراء 5 حبات فما فوق!</span>
-                </div>
-              );
-            }
-            return null;
-          })()}
+          {bulkPrice5 > 0 && (
+            <div style={{ background: '#FDF2F8', color: '#DB2777', padding: '10px 16px', borderRadius: '12px', fontSize: '0.9rem', fontWeight: 850, border: '1px solid #FBCFE8', display: 'inline-flex', alignItems: 'center', gap: '8px', marginTop: '4px', marginBottom: '12px', width: '100%', justifyContent: 'space-between' }}>
+              <span>🎁 عرض خاص:</span>
+              <span><strong style={{ direction: 'ltr', display: 'inline-block' }}>{formatPrice(bulkPrice5)} DA</strong> للقطعة عند شراء 5 حبات فما فوق!</span>
+            </div>
+          )}
 
           {(() => {
             const mainDesc = (product.description || '').split('|||')[0];
@@ -969,7 +1426,7 @@ function ProductDetailPage({ product, products, categoriesList, onBack, onAddToC
 
           {/* Color Selection */}
           {colorVariants.length > 0 && (
-            <div className="mazyoud-pdp-option-section" style={{ marginBottom: '18px' }}>
+            <div id="pdp-color-section" className="mazyoud-pdp-option-section" style={{ marginBottom: '18px' }}>
               <div className="option-label" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
                 <span style={{ fontWeight: 800, fontSize: '0.92rem', color: '#334155' }}>🎨 الألوان (Couleurs) :</span>
                 <span style={{ background: '#F1F5F9', color: 'var(--burgundy, #6B1D2F)', padding: '3px 10px', borderRadius: '12px', fontSize: '0.82rem', fontWeight: 800, border: '1px solid #E2E8F0' }}>
@@ -1004,7 +1461,7 @@ function ProductDetailPage({ product, products, categoriesList, onBack, onAddToC
           )}
 
           {/* Size Selection */}
-          <div className="mazyoud-pdp-option-section" style={{ marginBottom: '18px' }}>
+          <div id="pdp-size-section" className="mazyoud-pdp-option-section" style={{ marginBottom: '18px' }}>
             <div className="option-label" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
               <span style={{ fontWeight: 800, fontSize: '0.92rem', color: '#334155' }}>📏 المقاسات (Tailles) :</span>
               <span style={{ background: selectedSize ? 'var(--burgundy, #6B1D2F)' : '#F1F5F9', color: selectedSize ? '#FFF' : '#64748B', padding: '3px 10px', borderRadius: '12px', fontSize: '0.82rem', fontWeight: 800, border: '1px solid #E2E8F0' }}>
@@ -1207,14 +1664,236 @@ function ProductDetailPage({ product, products, categoriesList, onBack, onAddToC
               );
             }
 
+            const needsColor = colorVariants.length > 0 && selectedVariantIdx === null;
+            const needsSize = selectedSize === null;
+
             return (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-                <button 
-                  type="button" 
-                  className="mazyoud-pdp-add-btn" 
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                {/* OPTION 1: Express Direct Order Form BEFORE Add to Cart */}
+                {expressOrderProps && (
+                  expressOrderSuccess ? (
+                    <div
+                      className="animate-fade-up"
+                      style={{
+                        background: 'linear-gradient(135deg, #F0FDF4 0%, #DCFCE7 100%)',
+                        border: '2px solid #86EFAC',
+                        borderRadius: '18px',
+                        padding: '22px 18px',
+                        textAlign: 'center',
+                        boxShadow: '0 8px 24px rgba(22, 163, 74, 0.12)'
+                      }}
+                    >
+                      <CheckCircle2 size={50} color="#16A34A" style={{ margin: '0 auto 10px' }} />
+                      <h3 style={{ fontSize: '1.28rem', fontWeight: 900, color: '#14532D', margin: '0 0 8px' }}>
+                        Merci beaucoup ! يعطيك الصحة 🎉
+                      </h3>
+                      <p style={{ fontSize: '0.94rem', color: '#166534', margin: '0 0 14px', lineHeight: 1.6, fontWeight: 600 }}>
+                        تم تسجيل طلبيتك بنجاح! سيتصل بك فريقنا عبر الهاتف خلال دقائق لتأكيد الإرسال.
+                      </p>
+                      <div style={{
+                        background: '#FFFFFF',
+                        border: '1px solid #BBF7D0',
+                        borderRadius: '12px',
+                        padding: '10px 14px',
+                        fontSize: '0.86rem',
+                        color: '#1E293B',
+                        fontWeight: 700,
+                        marginBottom: '14px',
+                        textAlign: 'right'
+                      }}>
+                        <div>📦 <strong>الطلبية:</strong> {expressOrderSuccess.product}</div>
+                        <div>📍 <strong>التوصيل:</strong> {expressOrderSuccess.wilaya} — {expressOrderSuccess.deliveryMode}</div>
+                        <div style={{ color: '#059669', marginTop: '4px', fontSize: '0.92rem' }}>
+                          💰 <strong>المبلغ عند الاستلام:</strong>{' '}
+                          <span style={{ direction: 'ltr', display: 'inline-block' }}>
+                            {formatPrice(expressOrderSuccess.totalPrice || expressOrderSuccess.price || 0)} DA
+                          </span>
+                        </div>
+                      </div>
+                      <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                        <button
+                          type="button"
+                          onClick={() => setExpressOrderSuccess(null)}
+                          style={{
+                            flex: 1,
+                            minWidth: '160px',
+                            padding: '11px 14px',
+                            borderRadius: '12px',
+                            border: 'none',
+                            background: '#16A34A',
+                            color: '#FFFFFF',
+                            fontWeight: 800,
+                            fontSize: '0.9rem',
+                            cursor: 'pointer'
+                          }}
+                        >
+                          طلب قطعة أخرى
+                        </button>
+                        <button
+                          type="button"
+                          onClick={onBack}
+                          style={{
+                            flex: 1,
+                            minWidth: '140px',
+                            padding: '11px 14px',
+                            borderRadius: '12px',
+                            border: '1.5px solid #86EFAC',
+                            background: '#FFFFFF',
+                            color: '#166534',
+                            fontWeight: 800,
+                            fontSize: '0.9rem',
+                            cursor: 'pointer'
+                          }}
+                        >
+                          العودة للمتجر
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <form
+                      id="express-checkout-form"
+                      onSubmit={handleExpressSubmit}
+                      className="animate-fade-up"
+                      style={{
+                        background: '#FFFFFF',
+                        border: '2px solid #FBCFE8',
+                        borderRadius: '18px',
+                        padding: '16px',
+                        boxShadow: '0 8px 24px rgba(107, 29, 47, 0.08)',
+                        boxSizing: 'border-box',
+                        width: '100%'
+                      }}
+                    >
+                      <div style={{
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        flexWrap: 'wrap',
+                        gap: '8px',
+                        marginBottom: '12px',
+                        paddingBottom: '10px',
+                        borderBottom: '1.5px dashed #FCE7F3'
+                      }}>
+                        <h3 style={{ margin: 0, fontSize: '1.05rem', fontWeight: 900, color: 'var(--burgundy, #6B1D2F)', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                          <span>⚡ اطلب الآن مباشرة</span>
+                        </h3>
+                        <span style={{ background: '#ECFDF5', color: '#059669', border: '1px solid #A7F3D0', padding: '3px 10px', borderRadius: '20px', fontSize: '0.76rem', fontWeight: 800 }}>
+                          الدفع عند الاستلام 💰
+                        </span>
+                      </div>
+
+                      {/* Selection Reminder Pill */}
+                      <div style={{
+                        marginBottom: '12px',
+                        padding: '7px 12px',
+                        borderRadius: '10px',
+                        fontSize: '0.82rem',
+                        fontWeight: 800,
+                        background: (needsColor || needsSize) ? '#FFFBEB' : '#F8FAFC',
+                        color: (needsColor || needsSize) ? '#B45309' : '#334155',
+                        border: (needsColor || needsSize) ? '1px solid #FDE68A' : '1px solid #E2E8F0',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        flexWrap: 'wrap',
+                        gap: '6px'
+                      }}>
+                        {(needsColor || needsSize) ? (
+                          <span>
+                            👇 يرجى اختيار {needsColor && needsSize ? 'اللون والمقاس' : needsColor ? 'اللون' : 'المقاس'} أعلاه ثم ملء معلوماتك
+                          </span>
+                        ) : (
+                          <span>
+                            ✅ اختيارك: {activeVariant ? `${activeVariant.color} — ` : ''}المقاس <strong>{selectedSize}</strong> — الكمية <strong>{quantity}</strong>
+                          </span>
+                        )}
+                      </div>
+
+                      <DeliveryFormFields
+                        compact={true}
+                        clientName={expressOrderProps.clientName}
+                        setClientName={expressOrderProps.setClientName}
+                        phone={expressOrderProps.phone}
+                        setPhone={expressOrderProps.setPhone}
+                        wilaya={expressOrderProps.wilaya}
+                        setWilaya={expressOrderProps.setWilaya}
+                        commune={expressOrderProps.commune}
+                        setCommune={expressOrderProps.setCommune}
+                        availableCommunes={expressOrderProps.availableCommunes}
+                        deliveryCompany={expressOrderProps.deliveryCompany}
+                        setDeliveryCompany={expressOrderProps.setDeliveryCompany}
+                        deliveryMode={expressOrderProps.deliveryMode}
+                        setDeliveryMode={expressOrderProps.setDeliveryMode}
+                        selectedOffice={expressOrderProps.selectedOffice}
+                        setSelectedOffice={expressOrderProps.setSelectedOffice}
+                        availableOfficesForWilaya={expressOrderProps.availableOfficesForWilaya}
+                        isBureauDelivery={expressShipping.isBureau}
+                        yalidineRate={expressShipping.yalidineRate}
+                        zrRate={expressShipping.zrRate}
+                        deliveryFee={expressShipping.deliveryFee}
+                        subtotal={expressSubtotal}
+                        itemsSummaryLabel={`سعر القطعة (${quantity} ${quantity > 1 ? 'قطع' : 'قطعة'})`}
+                      />
+
+                      <button
+                        type="submit"
+                        disabled={isSubmittingExpress}
+                        className="mazyoud-pdp-add-btn"
+                        style={{
+                          marginTop: '14px',
+                          opacity: isSubmittingExpress ? 0.75 : 1,
+                          cursor: isSubmittingExpress ? 'wait' : 'pointer'
+                        }}
+                      >
+                        <CheckCircle2 size={20} style={{ marginLeft: '6px' }} />
+                        <span>
+                          {isSubmittingExpress
+                            ? 'جاري تسجيل الطلبية...'
+                            : 'تأكيد الطلب الآن / Commander Maintenant'}
+                        </span>
+                      </button>
+                    </form>
+                  )
+                )}
+
+                {/* Secondary divider + Add to Cart button BELOW Express Order Form */}
+                <div style={{ display: 'flex', alignItems: 'center', gap: '10px', margin: '4px 0 0' }}>
+                  <div style={{ flex: 1, height: '1px', background: '#E2E8F0' }} />
+                  <span style={{ fontSize: '0.78rem', fontWeight: 700, color: '#64748B', whiteSpace: 'nowrap' }}>
+                    أو للشراء مع منتجات أخرى
+                  </span>
+                  <div style={{ flex: 1, height: '1px', background: '#E2E8F0' }} />
+                </div>
+
+                <button
+                  type="button"
                   onClick={handleAdd}
+                  style={{
+                    width: '100%',
+                    padding: '12px 16px',
+                    background: '#FFF5F7',
+                    color: 'var(--burgundy, #6B1D2F)',
+                    border: '1.5px solid #FBCFE8',
+                    borderRadius: '14px',
+                    fontSize: '0.94rem',
+                    fontWeight: 800,
+                    cursor: 'pointer',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: '8px',
+                    transition: 'all 0.2s ease'
+                  }}
+                  onMouseOver={(e) => {
+                    e.currentTarget.style.background = '#FCE7F3';
+                    e.currentTarget.style.borderColor = 'var(--burgundy, #6B1D2F)';
+                  }}
+                  onMouseOut={(e) => {
+                    e.currentTarget.style.background = '#FFF5F7';
+                    e.currentTarget.style.borderColor = '#FBCFE8';
+                  }}
                 >
-                  <ShoppingCart size={20} style={{ marginLeft: '8px' }} />
+                  <ShoppingCart size={18} />
                   <span>إضافة إلى السلة / Ajouter au Panier</span>
                 </button>
                 {/* Hidden Native File Inputs for direct phone camera & gallery */}
@@ -2232,34 +2911,14 @@ export default function Storefront({ products, orders = [], settings, onPlaceOrd
   const [deliveryMode, setDeliveryMode] = useState(''); // Empty initially so customer explicitly chooses Home vs Bureau
   const [deliveryCompany, setDeliveryCompany] = useState(''); // Empty initially so customer explicitly chooses Yalidine vs ZR
 
-  const isBureauDelivery = useMemo(() => {
-    return (deliveryMode || '').toLowerCase().includes('bureau') || (deliveryMode || '').includes('المكتب') || (deliveryMode || '').includes('مكتب');
-  }, [deliveryMode]);
+  const isBureauDelivery = useMemo(() => checkIsBureauDelivery(deliveryMode), [deliveryMode]);
 
   const [selectedOffice, setSelectedOffice] = useState('');
 
-  const availableOfficesForWilaya = useMemo(() => {
-    if (!wilaya) return [];
-    const codeMatch = wilaya.match(/^(\d{2})/);
-    const code = codeMatch ? codeMatch[1] : '16';
-    const nameAr = wilaya.split('-')[1]?.trim() || wilaya;
-    const isZR = (deliveryCompany || '').toLowerCase().includes('zr');
-
-    if (isZR) {
-      const zrHubs = getZRAgenciesForWilaya(wilaya);
-      if (zrHubs && zrHubs.length > 0) {
-        return zrHubs.map(h => `${h.name}`);
-      }
-      return [`مكتب ZR Express الرئيسي (${nameAr})`];
-    }
-
-    const yalAgencies = getAgenciesForWilaya(wilaya);
-    if (yalAgencies && yalAgencies.length > 0) {
-      return yalAgencies.map(a => `${a.name}`);
-    }
-
-    return [`مكتب ياليدين الرئيسي (${nameAr})`];
-  }, [wilaya, deliveryCompany]);
+  const availableOfficesForWilaya = useMemo(
+    () => getDeliveryOfficesForWilaya(wilaya, deliveryCompany),
+    [wilaya, deliveryCompany]
+  );
 
   // Keep Stop Desk office selection empty initially so customer must explicitly choose their agency
   useEffect(() => {
@@ -2313,53 +2972,10 @@ export default function Storefront({ products, orders = [], settings, onPlaceOrd
     }
   }, [currentCustomer]);
 
-  const yalidineRate = useMemo(() => {
-    if (isFreeShippingEligible) return 0;
-    if (!wilaya) return 0;
-    const codeMatch = wilaya.match(/^(\d{2})/);
-    const wilayaCode = codeMatch ? codeMatch[1] : '16';
-    const targetType = isBureauDelivery ? 'Au bureau' : 'À domicile';
-    const wilayaData = CHLEF_DELIVERY_RATES.find(w => w.code === wilayaCode);
-    const opt = wilayaData?.options?.find(o => o.provider.toLowerCase().includes('yalidine') && o.type === targetType);
-    return opt ? Number(opt.price || 0) : 0;
-  }, [wilaya, isBureauDelivery, isFreeShippingEligible]);
-
-  const zrRate = useMemo(() => {
-    if (isFreeShippingEligible) return 0;
-    if (!wilaya) return 0;
-    const codeMatch = wilaya.match(/^(\d{2})/);
-    const wilayaCode = codeMatch ? codeMatch[1] : '16';
-    const targetType = isBureauDelivery ? 'Au bureau' : 'À domicile';
-    const wilayaData = CHLEF_DELIVERY_RATES.find(w => w.code === wilayaCode);
-    const opt = wilayaData?.options?.find(o => o.provider.toLowerCase().includes('zr') && o.type === targetType);
-    return opt ? Number(opt.price || 0) : 0;
-  }, [wilaya, isBureauDelivery, isFreeShippingEligible]);
-
-  const calculatedDeliveryFee = useMemo(() => {
-    if (isFreeShippingEligible) return 0;
-    if (!wilaya || !deliveryMode || !deliveryCompany) return 0;
-    const codeMatch = wilaya.match(/^(\d{2})/);
-    const wilayaCode = codeMatch ? codeMatch[1] : null;
-
-    if (!wilayaCode) return 0;
-
-    const wilayaData = CHLEF_DELIVERY_RATES.find(w => w.code === wilayaCode);
-    if (!wilayaData || !Array.isArray(wilayaData.options)) return 0;
-
-    const isBureau = (deliveryMode || '').toLowerCase().includes('bureau') || (deliveryMode || '').includes('المكتب') || (deliveryMode || '').includes('مكتب');
-    const targetType = isBureau ? 'Au bureau' : 'À domicile';
-
-    const providerName = (deliveryCompany || '').toLowerCase().includes('zr') ? 'ZR Express' : 'Yalidine Express';
-
-    const matchedOption = wilayaData.options.find(opt => 
-      opt.provider.toLowerCase() === providerName.toLowerCase() && opt.type === targetType
-    );
-
-    if (matchedOption) return Number(matchedOption.price || 0);
-
-    const fallbackOption = wilayaData.options.find(opt => opt.type === targetType);
-    return fallbackOption ? Number(fallbackOption.price || 0) : Number(wilayaData.options[0]?.price || 500);
-  }, [wilaya, deliveryMode, deliveryCompany, isFreeShippingEligible]);
+  const { yalidineRate, zrRate, deliveryFee: calculatedDeliveryFee } = useMemo(
+    () => computeShippingFees({ wilaya, deliveryMode, deliveryCompany, subtotal: cartTotal }),
+    [wilaya, deliveryMode, deliveryCompany, cartTotal]
+  );
 
   // Prevent body scroll when cart is open
   useEffect(() => {
@@ -2711,66 +3327,55 @@ export default function Storefront({ products, orders = [], settings, onPlaceOrd
     }
   };
 
-  const handleSubmitOrder = (e) => {
-    e.preventDefault();
+  /**
+   * Shared customer validation & order submission used by both Express PDP Order and Cart Checkout.
+   */
+  const submitOrderWithItems = async ({ orderItems, subtotal, deliveryFee, clearCartAfter = false }) => {
     if (!clientName.trim()) {
       showToast("⚠️ يرجى كتابة الإسم واللقب الكامل", 'warning');
-      return;
+      return null;
     }
 
     const cleanPhone = sanitizeAlgerianPhone(phone);
     if (!cleanPhone || !isValidAlgerianPhone(cleanPhone)) {
       showToast("⚠️ يرجى إدخال رقم هاتف جزائري صحيح يبدأ بـ 05 أو 06 أو 07 ويتكون من 10 أرقام (مثال: 0771335039)", 'error');
-      return;
+      return null;
     }
 
-    const effectiveCommune = (commune && String(commune).trim()) 
-      ? String(commune).trim() 
+    const effectiveCommune = (commune && String(commune).trim())
+      ? String(commune).trim()
       : (availableCommunes && availableCommunes.length > 0 ? availableCommunes[0] : 'المركز');
 
     if (!deliveryMode) {
       showToast("⚠️ يرجى اختيار نوع التوصيل (لباب المنزل أو من المكتب)", 'warning');
-      return;
+      return null;
     }
 
     if (isBureauDelivery && !selectedOffice) {
       showToast("⚠️ يرجى تحديد مكتب أو فرع الاستلام (Bureau Stop Desk)", 'warning');
-      return;
+      return null;
     }
 
     if (!deliveryCompany) {
       showToast("⚠️ يرجى اختيار شركة التوصيل (Yalidine أو ZR Express)", 'warning');
-      return;
+      return null;
     }
 
-    const activeCartItems = cartItems.filter(item => item.qty > 0);
-    if (activeCartItems.length === 0) {
+    if (!Array.isArray(orderItems) || orderItems.length === 0) {
       showToast("⚠️ السلة لا تحتوي على منتجات بكمية أكبر من 0! يرجى إدخال كمية للمنتجات المطلوبة.", 'warning');
-      return;
+      return null;
     }
 
-    // Save to localStorage for returning visits
     try {
       localStorage.setItem('customer_name', clientName.trim());
       localStorage.setItem('customer_phone', cleanPhone);
       localStorage.setItem('customer_wilaya', wilaya);
       localStorage.setItem('customer_commune', effectiveCommune);
-    } catch(err) {}
-
-    // Build items for order
-    const orderItems = activeCartItems.map(item => ({
-      productId: item.productId,
-      product: item.color !== 'Standard' ? `${item.product} (${item.color})` : item.product,
-      color: item.color,
-      size: item.size,
-      qty: item.qty,
-      price: getCartItemPrice(item),
-      barcode: item.barcode || item._productRef?.barcode || ''
-    }));
+    } catch (err) {}
 
     const productTitles = orderItems.map(i => `${i.product} (x${i.qty})`).join(' + ');
 
-    const finalDeliveryMode = isBureauDelivery 
+    const finalDeliveryMode = isBureauDelivery
       ? `Livraison Bureau (${selectedOffice || 'المكتب الرئيسي'})`
       : deliveryMode;
 
@@ -2791,16 +3396,51 @@ export default function Storefront({ products, orders = [], settings, onPlaceOrd
       deliveryCompany: finalDeliveryCompany,
       product: productTitles,
       items: orderItems,
-      price: cartTotal,
-      deliveryFee: calculatedDeliveryFee,
-      totalPrice: cartTotal + calculatedDeliveryFee,
+      price: subtotal,
+      deliveryFee,
+      totalPrice: subtotal + deliveryFee,
       status: "nouvelle",
       archived: false
     };
 
-    onPlaceOrder(newOrder);
-    setOrderSuccess(true);
-    setCartItems([]);
+    const result = await onPlaceOrder(newOrder);
+    if (result === null) {
+      showToast("❌ تعذر تسجيل الطلبية حالياً، يرجى المحاولة مرة أخرى.", 'error');
+      return null;
+    }
+
+    if (clearCartAfter) {
+      setOrderSuccess(true);
+      setCartItems([]);
+    }
+
+    return result ? { ...newOrder, ...result, totalPrice: subtotal + deliveryFee } : newOrder;
+  };
+
+  const handleSubmitOrder = async (e) => {
+    e.preventDefault();
+    const activeCartItems = cartItems.filter(item => item.qty > 0);
+    if (activeCartItems.length === 0) {
+      showToast("⚠️ السلة لا تحتوي على منتجات بكمية أكبر من 0! يرجى إدخال كمية للمنتجات المطلوبة.", 'warning');
+      return;
+    }
+
+    const orderItems = activeCartItems.map(item => ({
+      productId: item.productId,
+      product: item.color !== 'Standard' ? `${item.product} (${item.color})` : item.product,
+      color: item.color,
+      size: item.size,
+      qty: item.qty,
+      price: getCartItemPrice(item),
+      barcode: item.barcode || item._productRef?.barcode || ''
+    }));
+
+    await submitOrderWithItems({
+      orderItems,
+      subtotal: cartTotal,
+      deliveryFee: calculatedDeliveryFee,
+      clearCartAfter: true
+    });
   };
 
   // Warm Editorial & Quiet Luxury Category Card (1 Category Per Row)
@@ -3399,6 +4039,25 @@ export default function Storefront({ products, orders = [], settings, onPlaceOrd
               }, 30);
             }} 
             onAddToCart={handleAddToCart}
+            expressOrderProps={{
+              clientName,
+              setClientName,
+              phone,
+              setPhone,
+              wilaya,
+              setWilaya,
+              commune,
+              setCommune,
+              availableCommunes,
+              deliveryCompany,
+              setDeliveryCompany,
+              deliveryMode,
+              setDeliveryMode,
+              selectedOffice,
+              setSelectedOffice,
+              availableOfficesForWilaya
+            }}
+            onSubmitDirectOrder={submitOrderWithItems}
             onCategorySelect={(catId) => {
               setSelectedCategory(catId);
               setCategoryOrigin('shop');
@@ -4443,298 +5102,32 @@ export default function Storefront({ products, orders = [], settings, onPlaceOrd
                     <h3 style={{ fontSize: '1.1rem', fontWeight: 800, marginBottom: '20px', color: 'var(--burgundy)', borderBottom: '2px solid #F0F0F0', paddingBottom: '10px' }}>
                       Informations de livraison
                     </h3>
-                    
-                    <div className="form-group" style={{ marginBottom: '18px' }}>
-                      <label className="form-label" style={{ fontWeight: 700 }}>الإسم واللقب (Nom et Prénom) *</label>
-                      <input 
-                        type="text" required placeholder="مثال: ياسمين بن علي" 
-                        className="form-input" style={{ padding: '12px 16px', fontSize: '1rem' }}
-                        value={clientName} 
-                        onChange={(e) => {
-                          setClientName(e.target.value);
-                          try { localStorage.setItem('customer_name', e.target.value); } catch(err){}
-                        }}
-                      />
-                    </div>
 
-                    <div className="form-group" style={{ marginBottom: '18px' }}>
-                      <label className="form-label" style={{ fontWeight: 700 }}>رقم الهاتف (واتساب) *</label>
-                      <input 
-                        type="tel" required placeholder="مثال: 0771335039 (10 أرقام)" 
-                        className="form-input" style={{ padding: '12px 16px', fontSize: '1rem', direction: 'ltr', textAlign: 'left' }}
-                        value={phone} 
-                        onChange={(e) => {
-                          const cleaned = sanitizeAlgerianPhone(e.target.value);
-                          setPhone(cleaned);
-                          try { localStorage.setItem('customer_phone', cleaned); } catch(err){}
-                        }}
-                        maxLength={10}
-                      />
-                    </div>
-                    
-                    <div className="form-group" style={{ marginBottom: '18px' }}>
-                      <label className="form-label" style={{ fontWeight: 700 }}>الولاية (Wilaya) *</label>
-                      <select 
-                        className="form-select" style={{ padding: '12px 16px', fontSize: '1rem', fontWeight: 700 }}
-                        value={wilaya} 
-                        onChange={(e) => {
-                          setWilaya(e.target.value);
-                          try { localStorage.setItem('customer_wilaya', e.target.value); } catch(err){}
-                        }}
-                      >
-                        {ALGERIA_WILAYAS.map(w => (
-                          <option key={w} value={w}>{w}</option>
-                        ))}
-                      </select>
-                    </div>
-
-                    <div className="form-group" style={{ marginBottom: '18px' }}>
-                      <label className="form-label" style={{ fontWeight: 700 }}>البلدية (Commune) *</label>
-                      <select 
-                        className="form-select" style={{ padding: '12px 16px', fontSize: '1rem' }}
-                        value={commune} 
-                        onChange={(e) => {
-                          setCommune(e.target.value);
-                          try { localStorage.setItem('customer_commune', e.target.value); } catch(err){}
-                        }}
-                        required
-                      >
-                        {availableCommunes.length > 0 ? (
-                          availableCommunes.map(c => (
-                            <option key={c} value={c}>{c}</option>
-                          ))
-                        ) : (
-                          <option value={commune}>{commune || '-- اختر البلدية --'}</option>
-                        )}
-                      </select>
-                    </div>
-
-                    {/* 1. Delivery Company Selection */}
-                    <div className="form-group" style={{ marginBottom: '18px' }}>
-                      <label className="form-label" style={{ fontWeight: 800, color: 'var(--burgundy)', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                        <span>🚚 شركة التوصيل (Société de Livraison) *</span>
-                        {!deliveryCompany && <span style={{ fontSize: '0.78rem', color: '#E11D48', fontWeight: 800 }}>يرجى الاختيار 👇</span>}
-                      </label>
-
-                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px', marginTop: '6px' }}>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setDeliveryCompany('yalidine');
-                            setSelectedOffice('');
-                          }}
-                          style={{
-                            padding: '14px 10px',
-                            borderRadius: '14px',
-                            border: deliveryCompany === 'yalidine' ? '2.5px solid var(--burgundy)' : '1.5px solid #E2E8F0',
-                            background: deliveryCompany === 'yalidine' ? '#FFF5F7' : '#FFFFFF',
-                            color: deliveryCompany === 'yalidine' ? 'var(--burgundy)' : '#475569',
-                            boxShadow: deliveryCompany === 'yalidine' ? '0 4px 14px rgba(128, 0, 32, 0.15)' : 'none',
-                            fontWeight: 800,
-                            fontSize: '0.94rem',
-                            cursor: 'pointer',
-                            display: 'flex',
-                            flexDirection: 'column',
-                            alignItems: 'center',
-                            gap: '4px',
-                            transition: 'all 0.2s ease',
-                            position: 'relative'
-                          }}
-                        >
-                          <span style={{ fontWeight: 900 }}>📦 Yalidine Express</span>
-                          <span style={{ fontSize: '0.92rem', color: '#059669', fontWeight: 900, direction: 'ltr' }}>
-                            {yalidineRate > 0 ? `${formatPrice(yalidineRate)} DA` : 'حسب الولاية'}
-                          </span>
-                          {deliveryCompany === 'yalidine' && (
-                            <span style={{ position: 'absolute', top: 6, right: 8, fontSize: '0.9rem' }}>✅</span>
-                          )}
-                        </button>
-
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setDeliveryCompany('zrexpress');
-                            setSelectedOffice('');
-                          }}
-                          style={{
-                            padding: '14px 10px',
-                            borderRadius: '14px',
-                            border: deliveryCompany === 'zrexpress' ? '2.5px solid var(--burgundy)' : '1.5px solid #E2E8F0',
-                            background: deliveryCompany === 'zrexpress' ? '#FFF5F7' : '#FFFFFF',
-                            color: deliveryCompany === 'zrexpress' ? 'var(--burgundy)' : '#475569',
-                            boxShadow: deliveryCompany === 'zrexpress' ? '0 4px 14px rgba(128, 0, 32, 0.15)' : 'none',
-                            fontWeight: 800,
-                            fontSize: '0.94rem',
-                            cursor: 'pointer',
-                            display: 'flex',
-                            flexDirection: 'column',
-                            alignItems: 'center',
-                            gap: '4px',
-                            transition: 'all 0.2s ease',
-                            position: 'relative'
-                          }}
-                        >
-                          <span style={{ fontWeight: 900 }}>⚡ ZR Express</span>
-                          <span style={{ fontSize: '0.92rem', color: '#059669', fontWeight: 900, direction: 'ltr' }}>
-                            {zrRate > 0 ? `${formatPrice(zrRate)} DA` : 'حسب الولاية'}
-                          </span>
-                          {deliveryCompany === 'zrexpress' && (
-                            <span style={{ position: 'absolute', top: 6, right: 8, fontSize: '0.9rem' }}>✅</span>
-                          )}
-                        </button>
-                      </div>
-                    </div>
-
-                    {/* 2. Delivery Mode Selection */}
-                    <div className="form-group" style={{ marginBottom: '18px' }}>
-                      <label className="form-label" style={{ fontWeight: 800, color: 'var(--burgundy)', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                        <span>📍 نوع التوصيل (Mode de Livraison) *</span>
-                        {!deliveryMode && <span style={{ fontSize: '0.78rem', color: '#E11D48', fontWeight: 800 }}>يرجى الاختيار 👇</span>}
-                      </label>
-
-                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px', marginTop: '6px' }}>
-                        <button
-                          type="button"
-                          onClick={() => setDeliveryMode('Livraison Domicile (توصيل للمنزل)')}
-                          style={{
-                            padding: '14px 10px',
-                            borderRadius: '14px',
-                            border: deliveryMode.includes('Domicile') ? '2.5px solid var(--burgundy)' : '1.5px solid #E2E8F0',
-                            background: deliveryMode.includes('Domicile') ? '#FFF5F7' : '#FFFFFF',
-                            color: deliveryMode.includes('Domicile') ? 'var(--burgundy)' : '#475569',
-                            boxShadow: deliveryMode.includes('Domicile') ? '0 4px 14px rgba(128, 0, 32, 0.15)' : 'none',
-                            fontWeight: 800,
-                            fontSize: '0.94rem',
-                            cursor: 'pointer',
-                            display: 'flex',
-                            flexDirection: 'column',
-                            alignItems: 'center',
-                            gap: '4px',
-                            transition: 'all 0.2s ease',
-                            position: 'relative'
-                          }}
-                        >
-                          <span style={{ fontSize: '1.5rem' }}>🏠</span>
-                          <span>لباب المنزل</span>
-                          <span style={{ fontSize: '0.72rem', color: deliveryMode.includes('Domicile') ? 'var(--burgundy)' : '#64748B', fontWeight: 700 }}>Livraison Domicile</span>
-                          {deliveryMode.includes('Domicile') && (
-                            <span style={{ position: 'absolute', top: 6, right: 8, fontSize: '0.9rem' }}>✅</span>
-                          )}
-                        </button>
-
-                        <button
-                          type="button"
-                          onClick={() => setDeliveryMode('Livraison Bureau (توصيل للمكتب)')}
-                          style={{
-                            padding: '14px 10px',
-                            borderRadius: '14px',
-                            border: isBureauDelivery ? '2.5px solid var(--burgundy)' : '1.5px solid #E2E8F0',
-                            background: isBureauDelivery ? '#FFF5F7' : '#FFFFFF',
-                            color: isBureauDelivery ? 'var(--burgundy)' : '#475569',
-                            boxShadow: isBureauDelivery ? '0 4px 14px rgba(128, 0, 32, 0.15)' : 'none',
-                            fontWeight: 800,
-                            fontSize: '0.94rem',
-                            cursor: 'pointer',
-                            display: 'flex',
-                            flexDirection: 'column',
-                            alignItems: 'center',
-                            gap: '4px',
-                            transition: 'all 0.2s ease',
-                            position: 'relative'
-                          }}
-                        >
-                          <span style={{ fontSize: '1.5rem' }}>🏢</span>
-                          <span>من المكتب / الفرع</span>
-                          <span style={{ fontSize: '0.72rem', color: isBureauDelivery ? 'var(--burgundy)' : '#64748B', fontWeight: 700 }}>Stop Desk</span>
-                          {isBureauDelivery && (
-                            <span style={{ position: 'absolute', top: 6, right: 8, fontSize: '0.9rem' }}>✅</span>
-                          )}
-                        </button>
-                      </div>
-                    </div>
-
-                    {/* 3. Stop Desk Agency Selection */}
-                    {isBureauDelivery && (
-                      <div className="form-group animate-fade-up" style={{ marginBottom: '18px', background: '#EFF6FF', border: '1.5px solid #93C5FD', padding: '14px', borderRadius: '14px' }}>
-                        <label className="form-label" style={{ fontWeight: 800, color: '#1E40AF', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                          <span style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                            🏢 تحديد مكتب / فرع {deliveryCompany === 'zrexpress' ? 'ZR Express' : 'Yalidine'} *
-                          </span>
-                          {!selectedOffice && <span style={{ fontSize: '0.78rem', color: '#E11D48', fontWeight: 800 }}>يرجى التحديد 👇</span>}
-                        </label>
-                        <select
-                          className="form-select"
-                          style={{ 
-                            padding: '12px 16px', 
-                            fontSize: '0.95rem', 
-                            borderColor: !selectedOffice ? '#F43F5E' : '#60A5FA', 
-                            background: !selectedOffice ? '#FFF1F2' : '#FFFFFF', 
-                            fontWeight: 800, 
-                            marginTop: '6px', 
-                            color: '#1E293B',
-                            boxShadow: !selectedOffice ? '0 0 0 2px rgba(244, 63, 94, 0.15)' : 'none'
-                          }}
-                          value={selectedOffice}
-                          onChange={(e) => setSelectedOffice(e.target.value)}
-                          required={isBureauDelivery}
-                        >
-                          <option value="">-- اختر مكتب / فرع الاستلام * --</option>
-                          {availableOfficesForWilaya.map((officeOption, idx) => (
-                            <option key={idx} value={officeOption}>
-                              {officeOption}
-                            </option>
-                          ))}
-                        </select>
-                        <span style={{ fontSize: '0.78rem', color: !selectedOffice ? '#E11D48' : '#2563EB', marginTop: '6px', display: 'block', fontWeight: 700 }}>
-                          {!selectedOffice 
-                            ? '⚠️ إجباري: يجب اختيار المكتب أو الفرع الذي ترغب في استلام الطرد منه.'
-                            : 'ℹ️ سيصلك الطرد إلى هذا المكتب ويمكنك استلامه والدفع مباشرة عند وصوله.'
-                          }
-                        </span>
-                      </div>
-                    )}
-
-                    {/* Live Order & Delivery Calculation Summary */}
-                    <div style={{
-                      marginTop: '24px',
-                      background: 'linear-gradient(135deg, #FFF9FA 0%, #FFF5F7 100%)',
-                      border: '2px solid #FBCFE8',
-                      borderRadius: '16px',
-                      padding: '20px',
-                      boxShadow: '0 4px 15px rgba(128, 0, 32, 0.05)'
-                    }}>
-                      <h4 style={{ fontSize: '1rem', fontWeight: 900, color: 'var(--burgundy)', margin: '0 0 14px 0', display: 'flex', alignItems: 'center', gap: '8px' }}>
-                        💳 تفاصيل الحساب ومبلغ الطلبية مع التوصيل
-                      </h4>
-                      
-                      <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '8px', fontSize: '0.95rem', color: '#475569' }}>
-                        <span>مجموع المنتجات ({cartItems.reduce((acc, i) => acc + (i.qty || 1), 0)} قطعة):</span>
-                        <strong style={{ color: '#1E293B', direction: 'ltr' }}>{formatPrice(cartTotal)} DA</strong>
-                      </div>
-
-                      <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '12px', fontSize: '0.95rem', color: '#475569' }}>
-                        <span>سعر التوصيل ({wilaya.split('-')[1]?.trim() || wilaya}):</span>
-                        {(!deliveryMode || !deliveryCompany) ? (
-                          <span style={{ color: '#E11D48', fontSize: '0.85rem', fontWeight: 800 }}>يرجى اختيار نوع وشركة التوصيل</span>
-                        ) : (
-                          <strong style={{ color: '#059669', fontSize: '1.05rem', direction: 'ltr' }}>
-                            {calculatedDeliveryFee > 0 ? `+${formatPrice(calculatedDeliveryFee)} DA` : 'مجاني'}
-                          </strong>
-                        )}
-                      </div>
-
-                      <div style={{ borderTop: '2px dashed #F472B6', paddingTop: '12px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                        <div>
-                          <span style={{ fontSize: '1rem', fontWeight: 900, color: '#1E293B', display: 'block' }}>المبلغ الإجمالي عند الاستلام:</span>
-                          <span style={{ fontSize: '0.78rem', color: '#64748B' }}>
-                            {isBureauDelivery ? 'استلام من المكتب' : 'توصيل لباب المنزل'}
-                          </span>
-                        </div>
-                        <span style={{ fontSize: '1.45rem', fontWeight: 900, color: 'var(--burgundy-dark)', direction: 'ltr' }}>
-                          {formatPrice(cartTotal + calculatedDeliveryFee)} DA
-                        </span>
-                      </div>
-                    </div>
+                    <DeliveryFormFields
+                      compact={false}
+                      clientName={clientName}
+                      setClientName={setClientName}
+                      phone={phone}
+                      setPhone={setPhone}
+                      wilaya={wilaya}
+                      setWilaya={setWilaya}
+                      commune={commune}
+                      setCommune={setCommune}
+                      availableCommunes={availableCommunes}
+                      deliveryCompany={deliveryCompany}
+                      setDeliveryCompany={setDeliveryCompany}
+                      deliveryMode={deliveryMode}
+                      setDeliveryMode={setDeliveryMode}
+                      selectedOffice={selectedOffice}
+                      setSelectedOffice={setSelectedOffice}
+                      availableOfficesForWilaya={availableOfficesForWilaya}
+                      isBureauDelivery={isBureauDelivery}
+                      yalidineRate={yalidineRate}
+                      zrRate={zrRate}
+                      deliveryFee={calculatedDeliveryFee}
+                      subtotal={cartTotal}
+                      itemsSummaryLabel={`مجموع المنتجات (${cartItems.reduce((acc, i) => acc + (i.qty || 1), 0)} قطعة)`}
+                    />
                   </div>
                 </form>
               ) : (
