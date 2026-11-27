@@ -14,12 +14,15 @@ import CategoriesTab from './admin/CategoriesTab';
 import ClientsTab from './admin/ClientsTab';
 import ReclamationsTab from './admin/ReclamationsTab';
 import ExchangesReturnsTab from './admin/ExchangesReturnsTab';
+import AbandonedOrdersTab from './admin/AbandonedOrdersTab';
 
 import { usePWAInstall } from '../hooks/usePWAInstall';
 import { playNotificationSound } from '../utils/audio';
 
 export default function AdminDashboard({
   orders,
+  abandonedOrders = [],
+  onConvertAbandonedOrder,
   products,
   suppliers,
   expenses,
@@ -70,9 +73,9 @@ export default function AdminDashboard({
     return () => subscription.unsubscribe();
   }, []);
 
-  // Pure real orders list (filtering out reclamations)
+  // Pure real orders list (filtering out reclamations and abandoned drafts)
   const realOrders = React.useMemo(() => {
-    return (orders || []).filter(o => o.deliveryMode !== 'reclamation' && o.deliveryCompany !== 'RECLAMATION' && o.orderType !== 'reclamation');
+    return (orders || []).filter(o => o.status !== 'abandonnee' && o.deliveryMode !== 'reclamation' && o.deliveryCompany !== 'RECLAMATION' && o.orderType !== 'reclamation');
   }, [orders]);
 
   // Track previous orders count to trigger sound on new order entry
@@ -155,6 +158,7 @@ export default function AdminDashboard({
         activeTab={activeTab}
         setActiveTab={setActiveTab}
         newOrdersCount={newOrdersCount}
+        abandonedOrdersCount={abandonedOrders.length}
         pendingExchangesCount={pendingExchangesCount}
         pendingRetoursCount={pendingRetoursCount}
         reclamationsCount={reclamationsCount}
@@ -178,6 +182,18 @@ export default function AdminDashboard({
               onPlaceOrder={onPlaceOrder}
               onUpdateProduct={onUpdateProduct}
               onUpdateStatus={onUpdateStatus}
+              onDeleteOrder={onDeleteOrder}
+              onRefreshOrders={onRefreshOrders}
+            />
+          </div>
+        )}
+
+        {mountedTabs.has('abandoned') && (
+          <div style={{ display: normalizedActiveTab === 'abandoned' ? 'block' : 'none' }}>
+            <AbandonedOrdersTab
+              abandonedOrders={abandonedOrders}
+              products={products}
+              onConvertAbandonedOrder={onConvertAbandonedOrder}
               onDeleteOrder={onDeleteOrder}
               onRefreshOrders={onRefreshOrders}
             />

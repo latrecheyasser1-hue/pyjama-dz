@@ -660,14 +660,18 @@ function DeliveryFormFields({
   deliveryFee,
   subtotal,
   itemsSummaryLabel,
-  compact = false
+  compact = false,
+  onUserInteract = null
 }) {
   const gapMb = compact ? '12px' : '18px';
   const inputPad = compact ? '10px 13px' : '12px 16px';
   const inputFont = compact ? '0.94rem' : '1rem';
 
   return (
-    <>
+    <div
+      onInputCapture={() => onUserInteract?.()}
+      onChangeCapture={() => onUserInteract?.()}
+    >
       <div style={compact ? { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(175px, 1fr))', gap: '10px', marginBottom: gapMb } : undefined}>
         <div className="form-group" style={{ marginBottom: compact ? 0 : gapMb }}>
           <label className="form-label" style={{ fontWeight: 700, fontSize: compact ? '0.84rem' : undefined }}>الإسم واللقب (Nom et Prénom) *</label>
@@ -763,6 +767,7 @@ function DeliveryFormFields({
                 key={opt.id}
                 type="button"
                 onClick={() => {
+                  onUserInteract?.();
                   setDeliveryCompany(opt.id);
                   setSelectedOffice('');
                 }}
@@ -807,7 +812,10 @@ function DeliveryFormFields({
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px', marginTop: '6px' }}>
           <button
             type="button"
-            onClick={() => setDeliveryMode('Livraison Domicile (توصيل للمنزل)')}
+            onClick={() => {
+              onUserInteract?.();
+              setDeliveryMode('Livraison Domicile (توصيل للمنزل)');
+            }}
             style={{
               padding: compact ? '10px 8px' : '14px 10px',
               borderRadius: compact ? '12px' : '14px',
@@ -836,7 +844,10 @@ function DeliveryFormFields({
 
           <button
             type="button"
-            onClick={() => setDeliveryMode('Livraison Bureau (توصيل للمكتب)')}
+            onClick={() => {
+              onUserInteract?.();
+              setDeliveryMode('Livraison Bureau (توصيل للمكتب)');
+            }}
             style={{
               padding: compact ? '10px 8px' : '14px 10px',
               borderRadius: compact ? '12px' : '14px',
@@ -952,7 +963,7 @@ function DeliveryFormFields({
           </span>
         </div>
       </div>
-    </>
+    </div>
   );
 }
 
@@ -1035,6 +1046,54 @@ function ProductDetailPage({ product, products, categoriesList, onBack, onAddToC
       subtotal: expressSubtotal
     });
   }, [expressOrderProps?.wilaya, expressOrderProps?.deliveryMode, expressOrderProps?.deliveryCompany, expressSubtotal]);
+
+  const onPdpContextChange = expressOrderProps?.onPdpContextChange;
+  useEffect(() => {
+    if (!onPdpContextChange || !product) return;
+    const hasColorOptions = Array.isArray(product?.colorVariants) && product.colorVariants.length > 0;
+    const curVariants = hasColorOptions ? product.colorVariants : [];
+    const curVariant = selectedVariantIdx !== null ? curVariants[selectedVariantIdx] : null;
+    const colorMissing = hasColorOptions && !curVariant;
+    const sizeMissing = !selectedSize;
+    const resolvedColor = curVariant
+      ? curVariant.color
+      : (hasColorOptions ? 'غير محدد' : 'Couleur Standard');
+    const resolvedSize = selectedSize || 'غير محدد';
+    const itemLabel = (resolvedColor && resolvedColor !== 'Standard' && resolvedColor !== 'Couleur Standard' && resolvedColor !== 'غير محدد')
+      ? `${product.title} (${resolvedColor})`
+      : product.title;
+
+    onPdpContextChange({
+      productId: product.id,
+      productTitle: itemLabel,
+      color: resolvedColor,
+      size: resolvedSize,
+      qty: quantity,
+      unitPrice: effectiveUnitPrice,
+      subtotal: expressSubtotal,
+      barcode: product.barcode || '',
+      incompleteVariant: colorMissing || sizeMissing,
+      isCompleted: Boolean(expressOrderSuccess)
+    });
+  }, [
+    onPdpContextChange,
+    product?.id,
+    product?.title,
+    product?.barcode,
+    product?.colorVariants,
+    selectedVariantIdx,
+    selectedSize,
+    quantity,
+    effectiveUnitPrice,
+    expressSubtotal,
+    expressOrderSuccess
+  ]);
+
+  useEffect(() => {
+    return () => {
+      onPdpContextChange?.(null);
+    };
+  }, [onPdpContextChange]);
 
   const linkedProducts = useMemo(() => {
     if (!product || !product.description || !Array.isArray(products)) return [];
@@ -1713,7 +1772,10 @@ function ProductDetailPage({ product, products, categoriesList, onBack, onAddToC
                       <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
                         <button
                           type="button"
-                          onClick={() => setExpressOrderSuccess(null)}
+                          onClick={() => {
+                            setExpressOrderSuccess(null);
+                            expressOrderProps?.onUserInteract?.();
+                          }}
                           style={{
                             flex: 1,
                             minWidth: '160px',
@@ -1811,6 +1873,7 @@ function ProductDetailPage({ product, products, categoriesList, onBack, onAddToC
 
                       <DeliveryFormFields
                         compact={true}
+                        onUserInteract={expressOrderProps.onUserInteract}
                         clientName={expressOrderProps.clientName}
                         setClientName={expressOrderProps.setClientName}
                         phone={expressOrderProps.phone}
@@ -2111,7 +2174,7 @@ function ProductDetailPage({ product, products, categoriesList, onBack, onAddToC
   );
 }
 
-export default function Storefront({ products, orders = [], settings, onPlaceOrder, onUpdateSettings, onGoToGros }) {
+export default function Storefront({ products, orders = [], settings, onPlaceOrder, onSaveAbandonedOrder = null, onUpdateSettings, onGoToGros }) {
   const [currentCustomer, setCurrentCustomerState] = useState(() => getCurrentCustomer());
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
   const [isCustomerDashboardOpen, setIsCustomerDashboardOpen] = useState(false);
@@ -2321,6 +2384,7 @@ export default function Storefront({ products, orders = [], settings, onPlaceOrd
   const authBackPushedRef = useRef(false);
   const custDashBackPushedRef = useRef(false);
   const reclamationBackPushedRef = useRef(false);
+  const flushAbandonedOrderRef = useRef(null);
 
   // 1. Product Detail Page History Handler
   useEffect(() => {
@@ -2332,6 +2396,7 @@ export default function Storefront({ products, orders = [], settings, onPlaceOrd
       }
 
       const handlePopState = () => {
+        flushAbandonedOrderRef.current?.(false);
         productBackPushedRef.current = false;
         setActiveDetailProduct(null);
         const restoreY = savedCatalogScrollPosRef.current || 0;
@@ -2750,6 +2815,7 @@ export default function Storefront({ products, orders = [], settings, onPlaceOrd
       cartBackPushedRef.current = true;
 
       const handlePopState = () => {
+        flushAbandonedOrderRef.current?.(false);
         cartBackPushedRef.current = false;
         setIsCartOpen(false);
       };
@@ -3330,6 +3396,210 @@ export default function Storefront({ products, orders = [], settings, onPlaceOrd
   /**
    * Shared customer validation & order submission used by both Express PDP Order and Cart Checkout.
    */
+  // --- Abandoned Checkout Capture Engine ---
+  // Tracks genuine user interaction so returning shoppers with saved localStorage
+  // do not trigger false-positive abandoned orders just by browsing products.
+  const hasInteractedWithFormRef = useRef(false);
+  const justSubmittedOrderRef = useRef(false);
+  const abandonedDraftIdRef = useRef(null);
+  const abandonedDebounceRef = useRef(null);
+  const lastSavedDraftSigRef = useRef('');
+  const pdpContextRef = useRef(null);
+  const abandonedSaveInFlightRef = useRef(false);
+  const [pdpDraftTick, setPdpDraftTick] = useState(0);
+
+  const markFormInteracted = useCallback(() => {
+    hasInteractedWithFormRef.current = true;
+    justSubmittedOrderRef.current = false;
+  }, []);
+
+  const handlePdpContextChange = useCallback((ctx) => {
+    const prev = pdpContextRef.current;
+    pdpContextRef.current = ctx;
+    if (!ctx) return;
+    const changed = !prev ||
+      prev.productId !== ctx.productId ||
+      prev.color !== ctx.color ||
+      prev.size !== ctx.size ||
+      prev.qty !== ctx.qty ||
+      prev.subtotal !== ctx.subtotal ||
+      prev.isCompleted !== ctx.isCompleted;
+    if (changed && hasInteractedWithFormRef.current) {
+      setPdpDraftTick(t => t + 1);
+    }
+  }, []);
+
+  const buildAbandonedSnapshot = () => {
+    if (!onSaveAbandonedOrder) return null;
+    if (!hasInteractedWithFormRef.current || justSubmittedOrderRef.current) return null;
+
+    const cleanPhone = sanitizeAlgerianPhone(phone);
+    if (!cleanPhone || !isValidAlgerianPhone(cleanPhone)) return null;
+
+    let draftItems = [];
+    let productTitles = '';
+    let subtotal = 0;
+
+    const pdp = pdpContextRef.current;
+    // Cart drawer takes priority because it renders above the PDP when opened from a product page.
+    if (isCartOpen && checkoutStep && cartItems.length > 0 && !orderSuccess) {
+      draftItems = cartItems.map(item => ({
+        productId: item.productId || '',
+        product: item.product,
+        color: item.color || 'Couleur Standard',
+        size: item.size || 'Standard',
+        qty: item.qty || 1,
+        price: getCartItemPrice(item),
+        barcode: item.barcode || ''
+      }));
+      productTitles = draftItems.map(i => `${i.product} (x${i.qty || 1})`).join(' + ');
+      subtotal = Number(cartTotal || 0);
+    } else if (activeDetailProduct && pdp && !pdp.isCompleted) {
+      draftItems = [{
+        productId: pdp.productId,
+        product: pdp.productTitle,
+        color: pdp.color,
+        size: pdp.size,
+        qty: pdp.qty,
+        price: pdp.unitPrice,
+        barcode: pdp.barcode || '',
+        _incompleteVariant: Boolean(pdp.incompleteVariant)
+      }];
+      productTitles = `${pdp.productTitle} (x${pdp.qty || 1})`;
+      subtotal = Number(pdp.subtotal || 0);
+    } else {
+      return null;
+    }
+
+    if (!draftItems.length) return null;
+
+    const resolvedDeliveryMode = deliveryMode || 'غير محدد';
+    const resolvedDeliveryCompany = deliveryCompany || 'غير محدد';
+    const resolvedCommune = checkIsBureauDelivery(deliveryMode)
+      ? (selectedOffice ? `[BUREAU] ${selectedOffice}` : commune || '')
+      : (commune || '');
+
+    return {
+      clientName: (clientName || '').trim(),
+      phone: cleanPhone,
+      wilaya: wilaya || '',
+      commune: resolvedCommune,
+      deliveryMode: resolvedDeliveryMode,
+      deliveryCompany: resolvedDeliveryCompany,
+      product: productTitles,
+      items: draftItems,
+      price: subtotal,
+      status: 'abandonnee',
+      archived: false
+    };
+  };
+
+  const flushAbandonedOrder = async (useKeepalive = false) => {
+    if (abandonedDebounceRef.current) {
+      clearTimeout(abandonedDebounceRef.current);
+      abandonedDebounceRef.current = null;
+    }
+    const snapshot = buildAbandonedSnapshot();
+    if (!snapshot) return null;
+
+    const sig = JSON.stringify({
+      clientName: snapshot.clientName,
+      phone: snapshot.phone,
+      wilaya: snapshot.wilaya,
+      commune: snapshot.commune,
+      deliveryMode: snapshot.deliveryMode,
+      deliveryCompany: snapshot.deliveryCompany,
+      product: snapshot.product,
+      price: snapshot.price,
+      items: snapshot.items
+    });
+    if (sig === lastSavedDraftSigRef.current) return null;
+    if (abandonedSaveInFlightRef.current && !useKeepalive) return null;
+
+    lastSavedDraftSigRef.current = sig;
+    const currentDraftId = abandonedDraftIdRef.current;
+    abandonedSaveInFlightRef.current = true;
+    try {
+      const saved = await onSaveAbandonedOrder(snapshot, currentDraftId, useKeepalive);
+      if (saved?.id && !abandonedDraftIdRef.current && !justSubmittedOrderRef.current && hasInteractedWithFormRef.current) {
+        abandonedDraftIdRef.current = saved.id;
+      }
+      return saved;
+    } catch (e) {
+      if (!useKeepalive) lastSavedDraftSigRef.current = '';
+      return null;
+    } finally {
+      abandonedSaveInFlightRef.current = false;
+    }
+  };
+  flushAbandonedOrderRef.current = flushAbandonedOrder;
+
+  const closeCartDrawer = () => {
+    flushAbandonedOrderRef.current?.(false);
+    hasInteractedWithFormRef.current = false;
+    abandonedDraftIdRef.current = null;
+    lastSavedDraftSigRef.current = '';
+    setIsCartOpen(false);
+  };
+
+  useEffect(() => {
+    hasInteractedWithFormRef.current = false;
+    justSubmittedOrderRef.current = false;
+    abandonedDraftIdRef.current = null;
+    lastSavedDraftSigRef.current = '';
+  }, [activeDetailProduct?.id]);
+
+  useEffect(() => {
+    if (!hasInteractedWithFormRef.current || justSubmittedOrderRef.current) return;
+    const snapshot = buildAbandonedSnapshot();
+    if (!snapshot) return;
+
+    if (abandonedDebounceRef.current) {
+      clearTimeout(abandonedDebounceRef.current);
+    }
+    abandonedDebounceRef.current = setTimeout(() => {
+      flushAbandonedOrderRef.current?.(false);
+    }, 3500);
+
+    return () => {
+      if (abandonedDebounceRef.current) {
+        clearTimeout(abandonedDebounceRef.current);
+        abandonedDebounceRef.current = null;
+      }
+    };
+  }, [
+    clientName,
+    phone,
+    wilaya,
+    commune,
+    deliveryMode,
+    deliveryCompany,
+    selectedOffice,
+    isCartOpen,
+    checkoutStep,
+    orderSuccess,
+    cartItems,
+    activeDetailProduct?.id,
+    pdpDraftTick
+  ]);
+
+  useEffect(() => {
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') {
+        flushAbandonedOrderRef.current?.(true);
+      }
+    };
+    const handlePageHide = () => {
+      flushAbandonedOrderRef.current?.(true);
+    };
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    window.addEventListener('pagehide', handlePageHide);
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      window.removeEventListener('pagehide', handlePageHide);
+    };
+  }, []);
+
   const submitOrderWithItems = async ({ orderItems, subtotal, deliveryFee, clearCartAfter = false }) => {
     if (!clientName.trim()) {
       showToast("⚠️ يرجى كتابة الإسم واللقب الكامل", 'warning');
@@ -3386,6 +3656,12 @@ export default function Storefront({ products, orders = [], settings, onPlaceOrd
     const isZRChosen = deliveryCompany === 'zrexpress' || (selectedOffice && String(selectedOffice).includes('Hub'));
     const finalDeliveryCompany = isZRChosen ? 'zrexpress' : (deliveryCompany || 'yalidine');
 
+    if (abandonedDebounceRef.current) {
+      clearTimeout(abandonedDebounceRef.current);
+      abandonedDebounceRef.current = null;
+    }
+    const draftIdToClean = abandonedDraftIdRef.current;
+
     const newOrder = {
       id: `CMD-${Math.floor(1000 + Math.random() * 9000)}`,
       clientName: clientName.trim(),
@@ -3400,7 +3676,8 @@ export default function Storefront({ products, orders = [], settings, onPlaceOrd
       deliveryFee,
       totalPrice: subtotal + deliveryFee,
       status: "nouvelle",
-      archived: false
+      archived: false,
+      _abandonedDraftId: draftIdToClean
     };
 
     const result = await onPlaceOrder(newOrder);
@@ -3408,6 +3685,11 @@ export default function Storefront({ products, orders = [], settings, onPlaceOrd
       showToast("❌ تعذر تسجيل الطلبية حالياً، يرجى المحاولة مرة أخرى.", 'error');
       return null;
     }
+
+    justSubmittedOrderRef.current = true;
+    hasInteractedWithFormRef.current = false;
+    abandonedDraftIdRef.current = null;
+    lastSavedDraftSigRef.current = '';
 
     if (clearCartAfter) {
       setOrderSuccess(true);
@@ -4025,6 +4307,7 @@ export default function Storefront({ products, orders = [], settings, onPlaceOrd
               activeDetailProduct?.category === 'hot'
             )}
             onBack={() => {
+              flushAbandonedOrderRef.current?.(false);
               if (productBackPushedRef.current && window.history.state?.pyjama_modal === 'product') {
                 productBackPushedRef.current = false;
                 window.history.back();
@@ -4055,7 +4338,9 @@ export default function Storefront({ products, orders = [], settings, onPlaceOrd
               setDeliveryMode,
               selectedOffice,
               setSelectedOffice,
-              availableOfficesForWilaya
+              availableOfficesForWilaya,
+              onUserInteract: markFormInteracted,
+              onPdpContextChange: handlePdpContextChange
             }}
             onSubmitDirectOrder={submitOrderWithItems}
             onCategorySelect={(catId) => {
@@ -5025,7 +5310,7 @@ export default function Storefront({ products, orders = [], settings, onPlaceOrd
       {/* Cart Drawer */}
       {isCartOpen && (
         <div 
-          onClick={() => setIsCartOpen(false)}
+          onClick={closeCartDrawer}
           style={{ 
             position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, 
             background: 'rgba(0,0,0,0.6)', 
@@ -5063,7 +5348,7 @@ export default function Storefront({ products, orders = [], settings, onPlaceOrd
                 <ShoppingCart size={26} color="var(--rose-primary)" /> 
                 {checkoutStep ? 'إتمام الطلب (Checkout)' : 'سلة المشتريات (Panier)'}
               </h2>
-              <button onClick={() => setIsCartOpen(false)} style={{ background: '#F5F5F5', border: 'none', color: '#555', cursor: 'pointer', width: 40, height: 40, borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+              <button onClick={closeCartDrawer} style={{ background: '#F5F5F5', border: 'none', color: '#555', cursor: 'pointer', width: 40, height: 40, borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                 <X size={24} />
               </button>
             </div>
@@ -5105,6 +5390,7 @@ export default function Storefront({ products, orders = [], settings, onPlaceOrd
 
                     <DeliveryFormFields
                       compact={false}
+                      onUserInteract={markFormInteracted}
                       clientName={clientName}
                       setClientName={setClientName}
                       phone={phone}
@@ -5380,7 +5666,10 @@ export default function Storefront({ products, orders = [], settings, onPlaceOrd
                       <div style={{ display: 'flex', gap: '12px' }}>
                         <button 
                           type="button"
-                          onClick={() => setCheckoutStep(false)}
+                          onClick={() => {
+                            flushAbandonedOrderRef.current?.(false);
+                            setCheckoutStep(false);
+                          }}
                           className="btn btn-secondary"
                           style={{ padding: '16px', flex: '0 0 auto' }}
                         >

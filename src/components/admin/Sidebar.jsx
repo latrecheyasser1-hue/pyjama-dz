@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Package, ShoppingBag, Users, BarChart3, History, Settings, Lock, ExternalLink, Bell, Volume2, ChevronDown, ChevronUp } from 'lucide-react';
 
-export default function Sidebar({ activeTab, setActiveTab, newOrdersCount, pendingExchangesCount = 0, pendingRetoursCount = 0, reclamationsCount = 0, onLock, onSwitchToClient, playNotificationSound, onOpenPos }) {
+export default function Sidebar({ activeTab, setActiveTab, newOrdersCount, abandonedOrdersCount = 0, pendingExchangesCount = 0, pendingRetoursCount = 0, reclamationsCount = 0, onLock, onSwitchToClient, playNotificationSound, onOpenPos }) {
   const [stockExpanded, setStockExpanded] = useState(activeTab.startsWith('stock_'));
 
   useEffect(() => {
@@ -12,6 +12,7 @@ export default function Sidebar({ activeTab, setActiveTab, newOrdersCount, pendi
 
   const menuItems = [
     { id: 'orders', label: '📥 الطلبيات الجديدة', desc: 'Commandes en temps réel', badge: newOrdersCount > 0 ? newOrdersCount : null },
+    { id: 'abandoned', label: '🛒 طلبيات غير مكتملة', desc: 'Paniers abandonnés', badge: abandonedOrdersCount > 0 ? abandonedOrdersCount : null, badgeBg: '#F97316', badgeColor: '#FFFFFF' },
     { id: 'exchanges', label: '🔄 طلبات الاستبدال', desc: 'Échanges de produits', badge: pendingExchangesCount > 0 ? pendingExchangesCount : null },
     { id: 'retours', label: '↩️ طلبات الاسترجاع', desc: 'Retours & Remboursements', badge: pendingRetoursCount > 0 ? pendingRetoursCount : null },
     { id: 'stock_livraison', label: '📦 المخزون والمنتجات', desc: 'Gestion catalogue & tailles' },
@@ -157,8 +158,8 @@ export default function Sidebar({ activeTab, setActiveTab, newOrdersCount, pendi
                 </div>
                 {item.badge && (
                   <span style={{
-                    background: '#FFD700',
-                    color: '#000',
+                    background: item.badgeBg || '#FFD700',
+                    color: item.badgeColor || '#000',
                     fontWeight: 900,
                     fontSize: '0.75rem',
                     padding: '2px 8px',

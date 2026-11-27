@@ -2,7 +2,7 @@ import React, { useState, useEffect, useMemo, useRef, lazy, Suspense } from 'rea
 import Storefront from './components/Storefront';
 import ToastContainer from './components/ToastContainer';
 import CookieConsent from './components/CookieConsent';
-import { supabase } from './lib/supabaseClient';
+import { supabase, supabaseUrl, supabaseAnonKey } from './lib/supabaseClient';
 import { showToast } from './utils/toast';
 import { playNotificationSound } from './utils/audio';
 import { INITIAL_PRODUCTS, DEFAULT_CATEGORIES, INITIAL_SETTINGS } from './data/mockData';
@@ -131,6 +131,28 @@ export default function App() {
   const lowStockDebounceRef = useRef({});
   const parcelCreationLockRef = useRef(new Set());
 
+  const handleOrderRealtimePayload = (payload) => {
+    if (payload.eventType === 'UPDATE' && payload.new) {
+      setOrders(prev => prev.map(o => o.id === payload.new.id ? { ...o, ...payload.new } : o));
+    } else if (payload.eventType === 'INSERT' && payload.new) {
+      setOrders(prev => {
+        if (prev.some(o => o.id === payload.new.id)) return prev;
+        return [payload.new, ...prev];
+      });
+      const isRec = payload.new.deliveryMode === 'reclamation' ||
+                    payload.new.deliveryCompany === 'RECLAMATION' ||
+                    payload.new.orderType === 'reclamation';
+      const isAbandoned = payload.new.status === 'abandonnee';
+      if (!isRec && !isAbandoned) {
+        playNotificationSound();
+      }
+    } else if (payload.eventType === 'DELETE' && payload.old?.id) {
+      setOrders(prev => prev.filter(o => o.id !== payload.old.id));
+    } else {
+      fetchData('orders', setOrders);
+    }
+  };
+
   useEffect(() => {
     // On main store domain (pyjama-dz.net), /admin is completely hidden & disabled. Reset URL silently to /
     if (isMainProductionDomain && window.location.pathname.toLowerCase().startsWith('/admin')) {
@@ -215,24 +237,8 @@ export default function App() {
     // Only subscribe to private backoffice data if on an admin/staff route (saves massive client bandwidth)
     if (isAdmin) {
       ordersSub = supabase.channel('orders_realtime_channel')
-        .on('postgres_changes', { event: '*', schema: 'public', table: 'orders' }, payload => {
-          if (payload.eventType === 'UPDATE' && payload.new) {
-            setOrders(prev => prev.map(o => o.id === payload.new.id ? { ...o, ...payload.new } : o));
-          } else if (payload.eventType === 'INSERT' && payload.new) {
-            setOrders(prev => {
-              if (prev.some(o => o.id === payload.new.id)) return prev;
-              return [payload.new, ...prev];
-            });
-            const isRec = payload.new.deliveryMode === 'reclamation' || 
-                          payload.new.deliveryCompany === 'RECLAMATION' || 
-                          payload.new.orderType === 'reclamation';
-            if (!isRec) {
-              playNotificationSound();
-            }
-          } else {
-            fetchData('orders', setOrders);
-          }
-        }).subscribe();
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'orders' }, handleOrderRealtimePayload)
+        .subscribe();
 
       suppliersSub = supabase.channel('suppliers_channel')
         .on('postgres_changes', { event: '*', schema: 'public', table: 'suppliers' }, payload => {
@@ -321,24 +327,8 @@ export default function App() {
 
       // Realtime listener for active admin sessions
       const ordersLiveChannel = supabase.channel(`orders_live_${Date.now()}`)
-        .on('postgres_changes', { event: '*', schema: 'public', table: 'orders' }, payload => {
-          if (payload.eventType === 'UPDATE' && payload.new) {
-            setOrders(prev => prev.map(o => o.id === payload.new.id ? { ...o, ...payload.new } : o));
-          } else if (payload.eventType === 'INSERT' && payload.new) {
-            setOrders(prev => {
-              if (prev.some(o => o.id === payload.new.id)) return prev;
-              return [payload.new, ...prev];
-            });
-            const isRec = payload.new.deliveryMode === 'reclamation' || 
-                          payload.new.deliveryCompany === 'RECLAMATION' || 
-                          payload.new.orderType === 'reclamation';
-            if (!isRec) {
-              playNotificationSound();
-            }
-          } else {
-            fetchData('orders', setOrders);
-          }
-        }).subscribe();
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'orders' }, handleOrderRealtimePayload)
+        .subscribe();
 
       // Re-fetch only when user switches back to the tab (0 bandwidth when idle in background)
       const handleVisibilityChange = () => {
@@ -727,257 +717,370 @@ export default function App() {
     return sanitized;
   };
 
-  const handlePlaceOrder = async (newOrder) => {
+  const sanitizeOrderForDb = (orderObj) => {
+    const validColumns = ['clientName', 'phone', 'wilaya', 'commune', 'deliveryMode', 'deliveryCompany', 'trackingNumber', 'shippingLabelUrl', 'product', 'price', 'quantity', 'status', 'archived', 'date', 'items'];
+    const sanitized = {};
+    validColumns.forEach(col => {
+      if (orderObj && orderObj[col] !== undefined) {
+        sanitized[col] = orderObj[col];
+      }
+    });
+    return sanitized;
+  };
+
+  const triggerOrderWhatsAppConfirmation = (orderRow) => {
     try {
-      const { id, ...orderWithoutId } = newOrder;
-      
-      // Sanitise payload: only include valid DB columns of 'orders' table
-      const validColumns = ['clientName', 'phone', 'wilaya', 'commune', 'deliveryMode', 'deliveryCompany', 'trackingNumber', 'shippingLabelUrl', 'product', 'price', 'quantity', 'status', 'archived', 'date', 'items'];
-      const sanitizedOrder = {};
-      validColumns.forEach(col => {
-        if (orderWithoutId[col] !== undefined) {
-          sanitizedOrder[col] = orderWithoutId[col];
+      const customerPhone = orderRow?.whatsapp || orderRow?.phone;
+      if (customerPhone) {
+        fetch('/api/send-order-whatsapp', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            phone: customerPhone,
+            clientName: orderRow.clientName || orderRow.nom,
+            nom: orderRow.clientName || orderRow.nom,
+            id: orderRow.id,
+            wilaya: orderRow.wilaya,
+            product: orderRow.product
+          })
+        }).catch(e => console.error("WhatsApp trigger error:", e));
+      }
+    } catch (err) {
+      console.error("WhatsApp notification error:", err);
+    }
+  };
+
+  const deductStockForOrder = async (newOrder) => {
+    const orderItems = newOrder.items || (newOrder.productId || newOrder.product ? [{
+      productId: newOrder.productId,
+      product: newOrder.product,
+      color: newOrder.color || newOrder.colorVariant,
+      size: newOrder.size,
+      qty: newOrder.qty || 1
+    }] : []);
+
+    const isPosOrder = Boolean(
+      newOrder.isPos === true ||
+      newOrder.orderType === 'hanoot' ||
+      newOrder.deliveryMode === 'محل البيع المباشر' ||
+      newOrder.deliveryMode === 'pos'
+    );
+    const isGrosOrder = Boolean(
+      newOrder.orderType === 'gros' ||
+      newOrder.orderType === 'super_gros' ||
+      newOrder.deliveryMode === 'gros'
+    );
+
+    let workingProducts = [...products];
+    const soldItemsCollected = [];
+
+    for (const item of orderItems) {
+      if (!item || item.isDiscount || item._incompleteVariant) continue;
+
+      let targetProducts = [];
+
+      if (item.productId) {
+        const exactProd = workingProducts.find(p => String(p.id).trim().toLowerCase() === String(item.productId).trim().toLowerCase());
+        if (exactProd) targetProducts = [exactProd];
+      }
+
+      if (targetProducts.length === 0) {
+        targetProducts = workingProducts.filter(p => {
+          if (!p) return false;
+          const cat = String(p.category || '').trim();
+          const isBoutiqueProd = cat.startsWith('boutique__') || cat === '__boutique__';
+          const isGrosProd = cat.startsWith('gros__') || cat.startsWith('super_gros__');
+
+          if (isPosOrder && isGrosProd) return false;
+          if (isGrosOrder && !isGrosProd) return false;
+          if (isPosOrder && !isBoutiqueProd && workingProducts.some(other => other.title === p.title && String(other.category).startsWith('boutique__'))) {
+            return false;
+          }
+
+          if (item.barcode && p.barcode && String(p.barcode).trim() === String(item.barcode).trim()) return true;
+
+          if (p.title && item.product) {
+            const cleanItemTitle = String(item.product).replace(/\s*\([^)]*\)/g, '').trim().toLowerCase();
+            const cleanProdTitle = String(p.title).trim().toLowerCase();
+            if (cleanProdTitle === cleanItemTitle) return true;
+          }
+          return false;
+        });
+      }
+
+      if (targetProducts.length === 0) {
+        const fallbackProd = workingProducts.find(p => {
+          if (!p || !p.title || !item.product) return false;
+          const cat = String(p.category || '').trim();
+          const isGrosProd = cat.startsWith('gros__') || cat.startsWith('super_gros__');
+          if (isPosOrder && isGrosProd) return false;
+          if (isGrosOrder && !isGrosProd) return false;
+          const cleanItemTitle = String(item.product).replace(/\s*\([^)]*\)/g, '').trim().toLowerCase();
+          const cleanProdTitle = String(p.title).trim().toLowerCase();
+          return cleanProdTitle.includes(cleanItemTitle) || cleanItemTitle.includes(cleanProdTitle);
+        });
+        if (fallbackProd) targetProducts.push(fallbackProd);
+      }
+
+      let alreadyCapturedForThisItem = false;
+
+      for (const product of targetProducts) {
+        let updatedPayload = {};
+        const itemQty = Math.max(1, parseInt(item.qty) || 1);
+
+        let colorVariantsArr = product.colorVariants;
+        if (typeof colorVariantsArr === 'string') {
+          try { colorVariantsArr = JSON.parse(colorVariantsArr); } catch (e) { colorVariantsArr = []; }
         }
+
+        if (Array.isArray(colorVariantsArr) && colorVariantsArr.length > 0) {
+          const targetColor = (item.color || '').trim().toLowerCase();
+          const targetSize = String(item.size || '').trim().toLowerCase();
+
+          let targetVariantIdx = -1;
+
+          if (isPosOrder) {
+            if (targetColor) {
+              targetVariantIdx = colorVariantsArr.findIndex(v => {
+                if (!v) return false;
+                const vColor = (v.name || v.color || '').trim().toLowerCase();
+                const isBoutique = vColor.includes('محل') || vColor.includes('boutique') || vColor.includes('حانيت');
+                return isBoutique && (vColor === targetColor || vColor.includes(targetColor) || targetColor.includes(vColor));
+              });
+            }
+            if (targetVariantIdx === -1 && targetColor) {
+              targetVariantIdx = colorVariantsArr.findIndex(v => {
+                if (!v) return false;
+                const vColor = (v.name || v.color || '').trim().toLowerCase();
+                return vColor === targetColor || vColor.includes(targetColor) || targetColor.includes(vColor);
+              });
+            }
+            if (targetVariantIdx === -1) {
+              targetVariantIdx = colorVariantsArr.findIndex(v => {
+                if (!v) return false;
+                const vColor = (v.name || v.color || '').trim().toLowerCase();
+                return vColor.includes('محل') || vColor.includes('boutique') || vColor.includes('حانيت');
+              });
+            }
+          } else {
+            if (targetColor && targetColor !== 'غير محدد') {
+              targetVariantIdx = colorVariantsArr.findIndex(v => {
+                if (!v) return false;
+                const vColor = (v.name || v.color || '').trim().toLowerCase();
+                const isBoutique = vColor.includes('محل') || vColor.includes('boutique') || vColor.includes('حانيت');
+                return !isBoutique && (vColor === targetColor || vColor.includes(targetColor) || targetColor.includes(vColor));
+              });
+            }
+            if (targetVariantIdx === -1 && targetColor && targetColor !== 'غير محدد') {
+              targetVariantIdx = colorVariantsArr.findIndex(v => {
+                if (!v) return false;
+                const vColor = (v.name || v.color || '').trim().toLowerCase();
+                return vColor === targetColor || vColor.includes(targetColor) || targetColor.includes(vColor);
+              });
+            }
+          }
+
+          if (targetVariantIdx === -1) {
+            targetVariantIdx = colorVariantsArr.findIndex(v => {
+              if (!v || !v.stock) return false;
+              return Object.keys(v.stock).some(k => String(k).trim().toLowerCase() === targetSize);
+            });
+          }
+
+          if (targetVariantIdx === -1) targetVariantIdx = 0;
+
+          const updatedVariants = colorVariantsArr.map((v, idx) => {
+            if (idx === targetVariantIdx && v && v.stock) {
+              const sizeKey = Object.keys(v.stock).find(k => String(k).trim().toLowerCase() === targetSize);
+              if (!sizeKey) return v;
+              const currentStock = parseInt(v.stock[sizeKey]) || 0;
+              const newQty = Math.max(0, currentStock - itemQty);
+              return { ...v, stock: { ...v.stock, [sizeKey]: newQty } };
+            }
+            return v;
+          });
+
+          updatedPayload.colorVariants = updatedVariants;
+        } else {
+          const currentStock = parseInt(product.stock) || 0;
+          updatedPayload.stock = Math.max(0, currentStock - itemQty);
+        }
+
+        const safePayload = sanitizeProductForDb(updatedPayload);
+        if (Object.keys(safePayload).length > 0) {
+          const updatedProductFull = { ...product, ...safePayload };
+          pendingUpdatesRef.current[product.id] = { product: updatedProductFull, timestamp: Date.now() };
+          const targetIdStr = String(product.id).trim().toLowerCase();
+          workingProducts = workingProducts.map(p => (String(p.id).trim().toLowerCase() === targetIdStr ? updatedProductFull : p));
+
+          await supabase.from('products').update(safePayload).eq('id', product.id);
+
+          if (!alreadyCapturedForThisItem && typeof targetVariantIdx === 'number' && targetVariantIdx >= 0) {
+            soldItemsCollected.push({
+              productId: product.id,
+              colorIdx: targetVariantIdx,
+              color: item.color,
+              size: item.size,
+              isPos: isPosOrder
+            });
+            alreadyCapturedForThisItem = true;
+          }
+        }
+      }
+    }
+
+    setProducts([...workingProducts]);
+    try { localStorage.setItem('pyjama_products_cache', JSON.stringify(workingProducts)); } catch (e) {}
+    fetchData('products', setProducts);
+
+    const soldProductIds = orderItems.map(i => i.productId).filter(Boolean);
+    fetch('/api/check-low-stock', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-admin-token': import.meta.env.VITE_ADMIN_PARCEL_SECRET || 'pyjama_dz_sec_99a8b7c6d5e4f3' },
+      body: JSON.stringify({ isPos: isPosOrder, productIds: soldProductIds, soldItems: soldItemsCollected })
+    }).catch(e => console.error("Low stock check error:", e));
+  };
+
+  const handleSaveAbandonedOrder = async (draftPayload, existingDraftId = null, useKeepalive = false) => {
+    try {
+      const cleanPhone = String(draftPayload?.phone || '').replace(/\D/g, '');
+      if (cleanPhone.length < 9) return null;
+
+      const sanitized = sanitizeOrderForDb({
+        ...draftPayload,
+        status: 'abandonnee',
+        archived: false,
+        date: new Date().toISOString()
       });
 
+      if (useKeepalive) {
+        const targetUrl = existingDraftId
+          ? `${supabaseUrl}/rest/v1/orders?id=eq.${encodeURIComponent(existingDraftId)}&status=eq.abandonnee`
+          : `${supabaseUrl}/rest/v1/orders`;
+        fetch(targetUrl, {
+          method: existingDraftId ? 'PATCH' : 'POST',
+          keepalive: true,
+          headers: {
+            'apikey': supabaseAnonKey,
+            'Authorization': `Bearer ${supabaseAnonKey}`,
+            'Content-Type': 'application/json',
+            'Prefer': 'return=minimal'
+          },
+          body: JSON.stringify(sanitized)
+        }).catch(() => {});
+        return null;
+      }
+
+      if (existingDraftId) {
+        const { data: updated, error: updErr } = await supabase
+          .from('orders')
+          .update(sanitized)
+          .eq('id', existingDraftId)
+          .eq('status', 'abandonnee')
+          .select()
+          .maybeSingle();
+
+        if (!updErr && updated) {
+          setOrders(prev => prev.map(o => o.id === updated.id ? { ...o, ...updated } : o));
+          return updated;
+        }
+      }
+
+      const { data: inserted, error: insErr } = await supabase
+        .from('orders')
+        .insert(sanitized)
+        .select()
+        .single();
+
+      if (!insErr && inserted) {
+        setOrders(prev => (prev.some(o => o.id === inserted.id) ? prev : [inserted, ...prev]));
+        return inserted;
+      }
+      return null;
+    } catch (err) {
+      console.error('Abandoned draft save notice:', err);
+      return null;
+    }
+  };
+
+  const handleConvertAbandonedOrder = async (abandonedOrder, targetStatus = 'nouvelle', editedPatch = {}) => {
+    if (!abandonedOrder?.id) return false;
+    try {
+      const mergedOrder = { ...abandonedOrder, ...editedPatch };
+      const cleanItems = Array.isArray(mergedOrder.items)
+        ? mergedOrder.items.map(it => ({ ...it, _incompleteVariant: false }))
+        : [];
+      const finalStatus = targetStatus === 'confirmee' ? 'confirmee' : 'nouvelle';
+
+      const updateFields = sanitizeOrderForDb({
+        ...mergedOrder,
+        items: cleanItems.length > 0 ? cleanItems : mergedOrder.items,
+        status: finalStatus,
+        archived: false,
+        date: new Date().toISOString()
+      });
+
+      // Transition to 'nouvelle' in DB first so handleUpdateOrderStatus can dispatch parcel cleanly if targetStatus === 'confirmee'
+      const initialDbStatus = 'nouvelle';
+      const { data: updatedRow, error } = await supabase
+        .from('orders')
+        .update({ ...updateFields, status: initialDbStatus })
+        .eq('id', abandonedOrder.id)
+        .select()
+        .single();
+
+      if (error || !updatedRow) {
+        showToast('❌ تعذر تحويل الطلبية، يرجى المحاولة مرة أخرى.', 'error');
+        return false;
+      }
+
+      setOrders(prev => prev.map(o => o.id === updatedRow.id ? { ...o, ...updatedRow } : o));
+
+      await deductStockForOrder(updatedRow);
+      triggerOrderWhatsAppConfirmation(updatedRow);
+
+      if (finalStatus === 'confirmee') {
+        await handleUpdateOrderStatus(updatedRow.id, 'confirmee');
+      } else {
+        showToast('✅ تم تحويل الطلبية إلى قسم الطلبيات الجديدة!', 'success');
+      }
+      return true;
+    } catch (err) {
+      console.error('Error converting abandoned order:', err);
+      showToast('❌ حدث خطأ أثناء تحويل الطلبية.', 'error');
+      return false;
+    }
+  };
+
+  const handlePlaceOrder = async (newOrder) => {
+    try {
+      const { id, _abandonedDraftId, ...orderWithoutId } = newOrder;
+
+      // Remove any matching abandoned draft cleanly before inserting finalized order
+      if (_abandonedDraftId) {
+        supabase
+          .from('orders')
+          .delete()
+          .eq('id', _abandonedDraftId)
+          .eq('status', 'abandonnee')
+          .then(({ error: delErr }) => {
+            if (!delErr) {
+              setOrders(prev => prev.filter(o => o.id !== _abandonedDraftId));
+            }
+          });
+      }
+
+      const sanitizedOrder = sanitizeOrderForDb(orderWithoutId);
       const { data: insertedOrder, error } = await supabase.from('orders').insert(sanitizedOrder).select().single();
-      
+
       if (error) {
         console.error("Supabase Order Insert Error:", error);
       }
-      
+
       if (!error && insertedOrder) {
-        setOrders(prev => [...prev, insertedOrder]);
-        
-        // Auto Send WhatsApp Confirmation to Customer via Serverless API
-        try {
-          const customerPhone = insertedOrder.whatsapp || insertedOrder.phone;
-          if (customerPhone) {
-            fetch('/api/send-order-whatsapp', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({
-                phone: customerPhone,
-                clientName: insertedOrder.clientName || insertedOrder.nom,
-                nom: insertedOrder.clientName || insertedOrder.nom,
-                id: insertedOrder.id,
-                wilaya: insertedOrder.wilaya,
-                product: insertedOrder.product
-              })
-            }).catch(e => console.error("WhatsApp trigger error:", e));
-          }
-        } catch (err) {
-          console.error("WhatsApp notification error:", err);
-        }
-
-        // Deduct stock for Storefront & POS orders
-        const orderItems = newOrder.items || (newOrder.productId || newOrder.product ? [{
-          productId: newOrder.productId,
-          product: newOrder.product,
-          color: newOrder.color || newOrder.colorVariant,
-          size: newOrder.size,
-          qty: newOrder.qty || 1
-        }] : []);
-
-        // Determine order type: POS Cashier vs Wholesale (Gros) vs Online Storefront Delivery
-        const isPosOrder = Boolean(
-          newOrder.isPos === true || 
-          newOrder.orderType === 'hanoot' || 
-          newOrder.deliveryMode === 'محل البيع المباشر' || 
-          newOrder.deliveryMode === 'pos'
-        );
-        const isGrosOrder = Boolean(
-          newOrder.orderType === 'gros' || 
-          newOrder.orderType === 'super_gros' || 
-          newOrder.deliveryMode === 'gros'
-        );
-
-        let workingProducts = [...products];
-
-        const soldItemsCollected = [];
-
-        for (const item of orderItems) {
-          if (item.isDiscount) continue;
-
-          // Strictly separate Hanoot (boutique__) vs Gros (gros__) vs Delivery (pure category) stocks
-          let targetProducts = [];
-
-          // 1. If item.productId is provided, match THAT EXACT product
-          if (item.productId) {
-            const exactProd = workingProducts.find(p => String(p.id).trim().toLowerCase() === String(item.productId).trim().toLowerCase());
-            if (exactProd) targetProducts = [exactProd];
-          }
-
-          // 2. Otherwise match by barcode or title adhering strictly to order category
-          if (targetProducts.length === 0) {
-            targetProducts = workingProducts.filter(p => {
-              if (!p) return false;
-
-              const cat = String(p.category || '').trim();
-              const isBoutiqueProd = cat.startsWith('boutique__') || cat === '__boutique__';
-              const isGrosProd = cat.startsWith('gros__') || cat.startsWith('super_gros__');
-
-              if (isPosOrder && isGrosProd) return false;
-              if (isGrosOrder && !isGrosProd) return false;
-              if (isPosOrder && !isBoutiqueProd && workingProducts.some(other => other.title === p.title && String(other.category).startsWith('boutique__'))) {
-                return false;
-              }
-
-              if (item.barcode && p.barcode && String(p.barcode).trim() === String(item.barcode).trim()) return true;
-
-              if (p.title && item.product) {
-                const cleanItemTitle = String(item.product).replace(/\s*\([^)]*\)/g, '').trim().toLowerCase();
-                const cleanProdTitle = String(p.title).trim().toLowerCase();
-                if (cleanProdTitle === cleanItemTitle) return true;
-              }
-              return false;
-            });
-          }
-
-          if (targetProducts.length === 0) {
-            const fallbackProd = workingProducts.find(p => {
-              if (!p || !p.title || !item.product) return false;
-              const cat = String(p.category || '').trim();
-              const isBoutiqueProd = cat.startsWith('boutique__') || cat === '__boutique__';
-              const isGrosProd = cat.startsWith('gros__') || cat.startsWith('super_gros__');
-
-              if (isPosOrder && isGrosProd) return false;
-              if (isGrosOrder && !isGrosProd) return false;
-
-              const cleanItemTitle = String(item.product).replace(/\s*\([^)]*\)/g, '').trim().toLowerCase();
-              const cleanProdTitle = String(p.title).trim().toLowerCase();
-              return cleanProdTitle.includes(cleanItemTitle) || cleanItemTitle.includes(cleanProdTitle);
-            });
-            if (fallbackProd) targetProducts.push(fallbackProd);
-          }
-
-          let alreadyCapturedForThisItem = false;
-
-          for (const product of targetProducts) {
-            let updatedPayload = {};
-            const itemQty = Math.max(1, parseInt(item.qty) || 1);
-
-            let colorVariantsArr = product.colorVariants;
-            if (typeof colorVariantsArr === 'string') {
-              try { colorVariantsArr = JSON.parse(colorVariantsArr); } catch (e) { colorVariantsArr = []; }
-            }
-
-            if (Array.isArray(colorVariantsArr) && colorVariantsArr.length > 0) {
-              const targetColor = (item.color || '').trim().toLowerCase();
-              const targetSize = String(item.size || '').trim().toLowerCase();
-
-              let targetVariantIdx = -1;
-
-              if (isPosOrder) {
-                if (targetColor) {
-                  targetVariantIdx = colorVariantsArr.findIndex(v => {
-                    if (!v) return false;
-                    const vColor = (v.name || v.color || '').trim().toLowerCase();
-                    const isBoutique = vColor.includes('محل') || vColor.includes('boutique') || vColor.includes('حانيت');
-                    return isBoutique && (vColor === targetColor || vColor.includes(targetColor) || targetColor.includes(vColor));
-                  });
-                }
-                if (targetVariantIdx === -1 && targetColor) {
-                  targetVariantIdx = colorVariantsArr.findIndex(v => {
-                    if (!v) return false;
-                    const vColor = (v.name || v.color || '').trim().toLowerCase();
-                    return vColor === targetColor || vColor.includes(targetColor) || targetColor.includes(vColor);
-                  });
-                }
-                if (targetVariantIdx === -1) {
-                  targetVariantIdx = colorVariantsArr.findIndex(v => {
-                    if (!v) return false;
-                    const vColor = (v.name || v.color || '').trim().toLowerCase();
-                    return vColor.includes('محل') || vColor.includes('boutique') || vColor.includes('حانيت');
-                  });
-                }
-              } else {
-                if (targetColor) {
-                  targetVariantIdx = colorVariantsArr.findIndex(v => {
-                    if (!v) return false;
-                    const vColor = (v.name || v.color || '').trim().toLowerCase();
-                    const isBoutique = vColor.includes('محل') || vColor.includes('boutique') || vColor.includes('حانيت');
-                    return !isBoutique && (vColor === targetColor || vColor.includes(targetColor) || targetColor.includes(vColor));
-                  });
-                }
-                if (targetVariantIdx === -1 && targetColor) {
-                  targetVariantIdx = colorVariantsArr.findIndex(v => {
-                    if (!v) return false;
-                    const vColor = (v.name || v.color || '').trim().toLowerCase();
-                    return vColor === targetColor || vColor.includes(targetColor) || targetColor.includes(vColor);
-                  });
-                }
-              }
-
-              if (targetVariantIdx === -1) {
-                targetVariantIdx = colorVariantsArr.findIndex(v => {
-                  if (!v || !v.stock) return false;
-                  return Object.keys(v.stock).some(k => String(k).trim().toLowerCase() === targetSize);
-                });
-              }
-
-              if (targetVariantIdx === -1) targetVariantIdx = 0;
-
-              const updatedVariants = colorVariantsArr.map((v, idx) => {
-                if (idx === targetVariantIdx && v && v.stock) {
-                  const sizeKey = Object.keys(v.stock).find(k => String(k).trim().toLowerCase() === targetSize) || item.size;
-                  const currentStock = parseInt(v.stock[sizeKey]) || 0;
-                  const newQty = Math.max(0, currentStock - itemQty);
-                  return { ...v, stock: { ...v.stock, [sizeKey]: newQty } };
-                }
-                return v;
-              });
-
-              updatedPayload.colorVariants = updatedVariants;
-            } else {
-              const currentStock = parseInt(product.stock) || 0;
-              updatedPayload.stock = Math.max(0, currentStock - itemQty);
-            }
-
-            const safePayload = sanitizeProductForDb(updatedPayload);
-            if (Object.keys(safePayload).length > 0) {
-              const updatedProductFull = { ...product, ...safePayload };
-              
-              pendingUpdatesRef.current[product.id] = { 
-                product: updatedProductFull, 
-                timestamp: Date.now() 
-              };
-
-              const targetIdStr = String(product.id).trim().toLowerCase();
-              workingProducts = workingProducts.map(p => {
-                const pIdStr = String(p.id).trim().toLowerCase();
-                return pIdStr === targetIdStr ? updatedProductFull : p;
-              });
-
-              await supabase.from('products').update(safePayload).eq('id', product.id);
-
-              // Capture exact sold item with colorIdx for precise 1:1 alert matching (once per order item)
-              if (!alreadyCapturedForThisItem && typeof targetVariantIdx === 'number' && targetVariantIdx >= 0) {
-                soldItemsCollected.push({
-                  productId: product.id,
-                  colorIdx: targetVariantIdx,
-                  color: item.color,
-                  size: item.size,
-                  isPos: isPosOrder
-                });
-                alreadyCapturedForThisItem = true;
-              }
-            }
-          }
-        }
-
-        setProducts([...workingProducts]);
-        try { localStorage.setItem('pyjama_products_cache', JSON.stringify(workingProducts)); } catch(e) {}
-        fetchData('products', setProducts);
-
-        // Trigger single low stock check exclusively for sold items/sizes in this specific order
-        const soldProductIds = orderItems.map(i => i.productId).filter(Boolean);
-
-        fetch('/api/check-low-stock', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', 'x-admin-token': import.meta.env.VITE_ADMIN_PARCEL_SECRET || 'pyjama_dz_sec_99a8b7c6d5e4f3' },
-          body: JSON.stringify({ isPos: isPosOrder, productIds: soldProductIds, soldItems: soldItemsCollected })
-        }).catch(e => console.error("Low stock check error:", e));
+        setOrders(prev => [insertedOrder, ...prev.filter(o => o.id !== insertedOrder.id && o.id !== _abandonedDraftId)]);
+        triggerOrderWhatsAppConfirmation(insertedOrder);
+        await deductStockForOrder(newOrder);
       }
       return insertedOrder;
     } catch (err) {
@@ -1236,7 +1339,10 @@ export default function App() {
   };
 
   const handleDeleteOrder = async (orderId) => {
-    await supabase.from('orders').delete().eq('id', orderId);
+    const { error } = await supabase.from('orders').delete().eq('id', orderId);
+    if (!error) {
+      setOrders(prev => prev.filter(o => String(o.id) !== String(orderId)));
+    }
   };
 
   const handleAddProduct = async (newProd) => {
@@ -1474,6 +1580,7 @@ export default function App() {
     if (!orders || !Array.isArray(orders)) return [];
     const filteredRealOrders = orders.filter(o => {
       if (o.status === 'account') return false;
+      if (o.status === 'abandonnee') return false;
       if (o.product === '_CUSTOMER_ACCOUNT_') return false;
       if (typeof o.product === 'object' && o.product?.type === '_CUSTOMER_ACCOUNT_') return false;
       return true;
@@ -1497,6 +1604,39 @@ export default function App() {
     }));
   }, [orders]);
 
+  const abandonedOrders = useMemo(() => {
+    if (!orders || !Array.isArray(orders)) return [];
+
+    // Latest completed/real order timestamp per phone to suppress superseded abandoned drafts
+    const latestRealByPhone = {};
+    enrichedOrders.forEach(o => {
+      const clean9 = String(o.phone || '').replace(/\D/g, '').slice(-9);
+      if (clean9.length >= 8) {
+        const ms = new Date(o.created_at || o.date || 0).getTime();
+        if (!latestRealByPhone[clean9] || ms > latestRealByPhone[clean9]) {
+          latestRealByPhone[clean9] = ms;
+        }
+      }
+    });
+
+    const sortedAbandoned = orders
+      .filter(o => o && o.status === 'abandonnee')
+      .sort((a, b) => new Date(b.created_at || b.date || 0).getTime() - new Date(a.created_at || a.date || 0).getTime());
+
+    const seenPhones = new Set();
+    return sortedAbandoned.filter(o => {
+      const clean9 = String(o.phone || '').replace(/\D/g, '').slice(-9);
+      if (clean9.length < 8) return true;
+      const draftMs = new Date(o.created_at || o.date || 0).getTime();
+      if (latestRealByPhone[clean9] && latestRealByPhone[clean9] >= draftMs - 300000) {
+        return false;
+      }
+      if (seenPhones.has(clean9)) return false;
+      seenPhones.add(clean9);
+      return true;
+    });
+  }, [orders, enrichedOrders]);
+
   if (loading) {
     return (
       <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', background: '#F4F1EA' }}>
@@ -1516,6 +1656,8 @@ export default function App() {
         {isAdminRoute ? (
           <AdminDashboard 
             orders={enrichedOrders}
+            abandonedOrders={abandonedOrders}
+            onConvertAbandonedOrder={handleConvertAbandonedOrder}
             onPlaceOrder={handlePlaceOrder}
             onUpdateStatus={handleUpdateOrderStatus}
             onDeleteOrder={handleDeleteOrder}
@@ -1589,9 +1731,10 @@ export default function App() {
         ) : (
           <Storefront 
             products={products}
-            orders={orders}
+            orders={enrichedOrders}
             settings={settings}
             onPlaceOrder={handlePlaceOrder}
+            onSaveAbandonedOrder={handleSaveAbandonedOrder}
             onUpdateSettings={handleUpdateSettings}
             onGoToGros={() => navigateTo('/gros')}
           />
