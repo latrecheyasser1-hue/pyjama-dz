@@ -67,6 +67,10 @@
     {
       "path": "/api/check-low-stock",
       "schedule": "0 10 * * *"
+    },
+    {
+      "path": "/api/codpilot-sync",
+      "schedule": "0 21 * * *"
     }
   ]
 }

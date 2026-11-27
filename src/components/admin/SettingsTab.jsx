@@ -42,6 +42,13 @@ export default function SettingsTab({ settings, onUpdateSettings, currentPin, on
   const [shippingSavedSuccess, setShippingSavedSuccess] = useState(false);
   const [isSyncingTracking, setIsSyncingTracking] = useState(false);
 
+  // CodPilot REST API Integration state
+  const [codpilotSubdomain, setCodpilotSubdomain] = useState(settings?.codpilot_subdomain ?? 'pyjama-dz');
+  const [codpilotApiId, setCodpilotApiId] = useState(settings?.codpilot_api_id ?? '');
+  const [codpilotApiToken, setCodpilotApiToken] = useState(settings?.codpilot_api_token ?? '');
+  const [codpilotSavedSuccess, setCodpilotSavedSuccess] = useState(false);
+  const [isSyncingCodPilot, setIsSyncingCodPilot] = useState(false);
+
   const [isInitialized, setIsInitialized] = useState(false);
 
   useEffect(() => {
@@ -61,6 +68,9 @@ export default function SettingsTab({ settings, onUpdateSettings, currentPin, on
       if (settings.yalidine_api_id !== undefined) setYalidineApiId(settings.yalidine_api_id ?? '');
       if (settings.yalidine_api_token !== undefined) setYalidineApiToken(settings.yalidine_api_token ?? '');
       if (settings.zr_express_api_key !== undefined || settings.zr_express_token !== undefined) setZrExpressApiKey(settings.zr_express_api_key ?? settings.zr_express_token ?? '');
+      if (settings.codpilot_subdomain !== undefined) setCodpilotSubdomain(settings.codpilot_subdomain ?? 'pyjama-dz');
+      if (settings.codpilot_api_id !== undefined) setCodpilotApiId(settings.codpilot_api_id ?? '');
+      if (settings.codpilot_api_token !== undefined) setCodpilotApiToken(settings.codpilot_api_token ?? '');
       setIsInitialized(true);
     }
   }, [settings, isInitialized]);
@@ -127,6 +137,38 @@ export default function SettingsTab({ settings, onUpdateSettings, currentPin, on
     });
     setCashierSuccess(true);
     setTimeout(() => setCashierSuccess(false), 3000);
+  };
+
+  const handleSaveCodPilot = (e) => {
+    e.preventDefault();
+    onUpdateSettings({
+      ...settings,
+      codpilot_subdomain: (codpilotSubdomain || 'pyjama-dz').trim().replace(/\.codpilot\.net.*$/i, ''),
+      codpilot_api_id: codpilotApiId.trim(),
+      codpilot_api_token: codpilotApiToken.trim()
+    });
+    setCodpilotSavedSuccess(true);
+    setTimeout(() => setCodpilotSavedSuccess(false), 3000);
+  };
+
+  const handleManualSyncCodPilot = async () => {
+    setIsSyncingCodPilot(true);
+    try {
+      const res = await fetch('/api/codpilot-sync', {
+        headers: { 'x-admin-token': import.meta.env.VITE_ADMIN_PARCEL_SECRET || 'pyjama_dz_sec_99a8b7c6d5e4f3' }
+      });
+      const data = await res.json();
+      if (data.success) {
+        showToast(`✅ تم فحص ${data.checkedCodPilot || 0} طلبية في CodPilot — استرجاع مخزون: ${data.restoredOrdersCount || 0} طلبية`, 'success');
+      } else {
+        showToast(`⚠️ تعذرت المزامنة: ${data.error || 'خطأ غير معروف'}`, 'error');
+      }
+    } catch (err) {
+      console.error('CodPilot sync error:', err);
+      showToast('⚠️ حدث خطأ تقني أثناء المزامنة مع CodPilot.', 'error');
+    } finally {
+      setIsSyncingCodPilot(false);
+    }
   };
 
   const handleSaveShippingApis = (e) => {
@@ -389,8 +431,78 @@ export default function SettingsTab({ settings, onUpdateSettings, currentPin, on
         </form>
       </div>
 
+      {/* CodPilot REST API v1 Card */}
+      <div style={{ background: 'white', padding: '28px', borderRadius: '16px', border: '1.5px solid #DDD6FE', boxShadow: 'var(--shadow-sm)', marginTop: '24px' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '16px', marginBottom: '20px', borderBottom: '2px solid #F1F5F9', paddingBottom: '16px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+            <div style={{ background: '#EEF2FF', padding: 12, borderRadius: 12, color: '#4F46E5', border: '1px solid #C7D2FE' }}>
+              <ShieldCheck size={24} />
+            </div>
+            <div>
+              <h3 style={{ fontSize: '1.25rem', fontWeight: 800, color: '#1E293B', margin: 0 }}>🔗 الربط الرسمي مع CodPilot (إرسال الطلبيات واسترجاع ستوك الملغيات)</h3>
+              <span style={{ fontSize: '0.85rem', color: '#64748B' }}>يرسل كل الطلبات الجديدة والمتروكة مع كود SKU تلقائياً لـ CodPilot ويسترجع مخزون الملغيات والروتور</span>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={handleManualSyncCodPilot}
+            disabled={isSyncingCodPilot}
+            style={{ background: '#4F46E5', color: 'white', border: 'none', padding: '10px 18px', borderRadius: '10px', fontWeight: 800, fontSize: '0.9rem', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '6px', opacity: isSyncingCodPilot ? 0.7 : 1 }}
+          >
+            <RefreshCw size={16} className={isSyncingCodPilot ? 'animate-spin' : ''} />
+            <span>{isSyncingCodPilot ? '⏳ جاري الفحص...' : '🔄 مزامنة الملغيات والروتور من CodPilot'}</span>
+          </button>
+        </div>
+
+        <form onSubmit={handleSaveCodPilot} style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '16px' }}>
+            <div className="form-group" style={{ margin: 0 }}>
+              <label className="form-label" style={{ fontSize: '0.85rem' }}>CodPilot Subdomain *</label>
+              <input
+                type="text"
+                value={codpilotSubdomain}
+                onChange={(e) => setCodpilotSubdomain(e.target.value)}
+                className="form-input"
+                placeholder="pyjama-dz"
+                style={{ direction: 'ltr' }}
+              />
+            </div>
+            <div className="form-group" style={{ margin: 0 }}>
+              <label className="form-label" style={{ fontSize: '0.85rem' }}>API ID (Channel Key) *</label>
+              <input
+                type="text"
+                value={codpilotApiId}
+                onChange={(e) => setCodpilotApiId(e.target.value)}
+                className="form-input"
+                placeholder="Ex: S5VLCNVV"
+                style={{ direction: 'ltr' }}
+              />
+            </div>
+            <div className="form-group" style={{ margin: 0 }}>
+              <label className="form-label" style={{ fontSize: '0.85rem' }}>API Token (Bearer) *</label>
+              <input
+                type="password"
+                value={codpilotApiToken}
+                onChange={(e) => setCodpilotApiToken(e.target.value)}
+                className="form-input"
+                placeholder="أدخل التوكن أو اتركه يستخدم متغير البيئة"
+                style={{ direction: 'ltr' }}
+              />
+            </div>
+          </div>
+
+          <button type="submit" className="btn btn-primary" style={{ justifyContent: 'center', padding: '12px 24px', width: 'fit-content' }}>
+            <Save size={16} />
+            <span>{codpilotSavedSuccess ? '✅ تم حفظ مفاتيح CodPilot بنجاح !' : '💾 حفظ إعدادات CodPilot'}</span>
+          </button>
+        </form>
+      </div>
+
       {/* Shipping Automations & API Credentials Card */}
       <div style={{ background: 'white', padding: '28px', borderRadius: '16px', border: '1px solid var(--border-light)', boxShadow: 'var(--shadow-sm)', marginTop: '24px' }}>
+        <div style={{ background: '#FFFBEB', border: '1px solid #FDE68A', borderRadius: '10px', padding: '10px 14px', marginBottom: '16px', fontSize: '0.85rem', fontWeight: 700, color: '#92400E' }}>
+          ℹ️ تنبيه: تم إيقاف إنشاء الطرود المباشر لـ Yalidine و ZR Express من لوحة الموقع لأن التأكيد والشحن يتم عبر CodPilot (مع بقاء تسعيرة التوصيل ظاهرة للزبائن في المتجر عادي).
+        </div>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '16px', marginBottom: '20px', borderBottom: '2px solid #F1F5F9', paddingBottom: '16px' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
             <div style={{ background: '#ECFDF5', padding: 12, borderRadius: 12, color: '#059669', border: '1px solid #A7F3D0' }}>

@@ -11,22 +11,21 @@ export default function Sidebar({ activeTab, setActiveTab, newOrdersCount, aband
   }, [activeTab]);
 
   const menuItems = [
-    { id: 'orders', label: '📥 الطلبيات الجديدة', desc: 'Commandes en temps réel', badge: newOrdersCount > 0 ? newOrdersCount : null },
+    { id: 'orders', label: '📥 الطلبيات', desc: 'مراقبة الطلبيات و CodPilot', badge: newOrdersCount > 0 ? newOrdersCount : null },
     { id: 'abandoned', label: '🛒 طلبيات غير مكتملة', desc: 'Paniers abandonnés', badge: abandonedOrdersCount > 0 ? abandonedOrdersCount : null, badgeBg: '#F97316', badgeColor: '#FFFFFF' },
     { id: 'exchanges', label: '🔄 طلبات الاستبدال', desc: 'Échanges de produits', badge: pendingExchangesCount > 0 ? pendingExchangesCount : null },
     { id: 'retours', label: '↩️ طلبات الاسترجاع', desc: 'Retours & Remboursements', badge: pendingRetoursCount > 0 ? pendingRetoursCount : null },
-    { id: 'stock_livraison', label: '📦 المخزون والمنتجات', desc: 'Gestion catalogue & tailles' },
+    { id: 'stock_livraison', label: '📦 المخزون والمنتجات', desc: 'Gestion catalogue & SKU' },
     { id: 'categories', label: '🏷️ الأقسام والتصنيفات', desc: 'Gestion des catégories' },
     { id: 'suppliers', label: '🤝 الموردين', desc: 'Annuaire fournisseurs' },
     { id: 'clients', label: '👥 إدارة الزبائن', desc: 'Bon / Mauvais Clients' },
     { id: 'reclamations', label: '📢 الشكاوي والاقتراحات', desc: 'Gestion des réclamations', badge: reclamationsCount > 0 ? reclamationsCount : null },
     { id: 'analytics', label: '📊 التحليلات والمصاريف', desc: 'Marge, Achats & Caisse' },
-    { id: 'history', label: '📜 سجل الطلبيات', desc: 'Historique complet' },
-    { id: 'settings', label: '⚙️ الإعدادات', desc: 'Code PIN & Réseaux' }
+    { id: 'settings', label: '⚙️ الإعدادات', desc: 'Code PIN & CodPilot' }
   ];
 
   return (
-    <aside 
+    <aside
       className="admin-sidebar-scroll"
       style={{
         width: '255px',
@@ -50,9 +49,9 @@ export default function Sidebar({ activeTab, setActiveTab, newOrdersCount, aband
       <div>
         {/* Brand Header */}
         <div style={{ display: 'flex', alignItems: 'center', gap: '12px', padding: '0 12px 24px', borderBottom: '1px solid rgba(255,255,255,0.1)' }}>
-          <img 
-            src="/favicon.svg?v=4" 
-            alt="Pyjama DZ" 
+          <img
+            src="/favicon.svg?v=4"
+            alt="Pyjama DZ"
             style={{ width: 42, height: 42, borderRadius: 12, objectFit: 'cover', background: '#FFFFFF', padding: 2, boxShadow: '0 2px 8px rgba(0,0,0,0.2)' }}
           />
           <div>

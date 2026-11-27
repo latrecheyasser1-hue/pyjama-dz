@@ -8,7 +8,6 @@ import OrdersTab from './admin/OrdersTab';
 import StockTab from './admin/StockTab';
 import SuppliersTab from './admin/SuppliersTab';
 import AnalyticsTab from './admin/AnalyticsTab';
-import HistoryTab from './admin/HistoryTab';
 import SettingsTab from './admin/SettingsTab';
 import CategoriesTab from './admin/CategoriesTab';
 import ClientsTab from './admin/ClientsTab';
@@ -23,6 +22,8 @@ export default function AdminDashboard({
   orders,
   abandonedOrders = [],
   onConvertAbandonedOrder,
+  onSyncCodPilot = null,
+  onResendCodPilot = null,
   products,
   suppliers,
   expenses,
@@ -46,8 +47,38 @@ export default function AdminDashboard({
   const [session, setSession] = useState(null);
   const [authLoading, setAuthLoading] = useState(true);
   const [activeTab, setActiveTab] = useState('orders');
-  const normalizedActiveTab = (activeTab === 'exchanges_returns') ? 'exchanges' : (activeTab === 'stock' ? 'stock_livraison' : activeTab);
-  const [mountedTabs, setMountedTabs] = useState(() => new Set(['orders', (activeTab === 'exchanges_returns') ? 'exchanges' : (activeTab === 'stock' ? 'stock_livraison' : activeTab)]));
+  const [isSyncingCodPilot, setIsSyncingCodPilot] = useState(false);
+  const [lastCodPilotSyncAt, setLastCodPilotSyncAt] = useState(() => {
+    try { return Number(localStorage.getItem('codpilot_last_auto_sync') || 0) || null; } catch { return null; }
+  });
+  const normalizedActiveTab = (activeTab === 'exchanges_returns')
+    ? 'exchanges'
+    : (activeTab === 'stock' ? 'stock_livraison' : (activeTab === 'history' ? 'orders' : activeTab));
+  const [mountedTabs, setMountedTabs] = useState(() => new Set(['orders', normalizedActiveTab]));
+
+  const handleTriggerCodPilotSync = async ({ silent = false } = {}) => {
+    if (!onSyncCodPilot || isSyncingCodPilot) return null;
+    setIsSyncingCodPilot(true);
+    try {
+      const res = await onSyncCodPilot({ silent });
+      if (res?.success) {
+        setLastCodPilotSyncAt(Date.now());
+      }
+      return res;
+    } finally {
+      setIsSyncingCodPilot(false);
+    }
+  };
+
+  // Smart low-egress auto-sync once per 15 minutes when Admin session is open
+  useEffect(() => {
+    if (!session || !onSyncCodPilot) return;
+    let lastSync = 0;
+    try { lastSync = Number(localStorage.getItem('codpilot_last_auto_sync') || 0); } catch {}
+    if (Date.now() - lastSync >= 15 * 60 * 1000) {
+      void handleTriggerCodPilotSync({ silent: true });
+    }
+  }, [session]);
 
   useEffect(() => {
     setMountedTabs(prev => {
@@ -184,6 +215,10 @@ export default function AdminDashboard({
               onUpdateStatus={onUpdateStatus}
               onDeleteOrder={onDeleteOrder}
               onRefreshOrders={onRefreshOrders}
+              onSyncCodPilot={() => handleTriggerCodPilotSync({ silent: false })}
+              isSyncingCodPilot={isSyncingCodPilot}
+              lastCodPilotSyncAt={lastCodPilotSyncAt}
+              onResendCodPilot={onResendCodPilot}
             />
           </div>
         )}
@@ -194,6 +229,7 @@ export default function AdminDashboard({
               abandonedOrders={abandonedOrders}
               products={products}
               onConvertAbandonedOrder={onConvertAbandonedOrder}
+              onResendCodPilot={onResendCodPilot}
               onDeleteOrder={onDeleteOrder}
               onRefreshOrders={onRefreshOrders}
             />
@@ -291,20 +327,6 @@ export default function AdminDashboard({
               onAddExpense={onAddExpense}
               onDeleteExpense={onDeleteExpense}
               settings={settings}
-              onUpdateSettings={onUpdateSettings}
-            />
-          </div>
-        )}
-
-        {mountedTabs.has('history') && (
-          <div style={{ display: normalizedActiveTab === 'history' ? 'block' : 'none' }}>
-            <HistoryTab
-              orders={orders}
-              products={products}
-              settings={settings}
-              onUpdateStatus={onUpdateStatus}
-              onUpdateProduct={onUpdateProduct}
-              onDeleteOrder={onDeleteOrder}
               onUpdateSettings={onUpdateSettings}
             />
           </div>

@@ -6,7 +6,6 @@ import { supabase, supabaseUrl, supabaseAnonKey } from './lib/supabaseClient';
 import { showToast } from './utils/toast';
 import { playNotificationSound } from './utils/audio';
 import { INITIAL_PRODUCTS, DEFAULT_CATEGORIES, INITIAL_SETTINGS } from './data/mockData';
-import { processOrderDelivery } from './services/deliveryApi';
 
 const isSubdomainAdmin = typeof window !== 'undefined' && window.location.hostname.toLowerCase().startsWith('admin.');
 const isMainProductionDomain = typeof window !== 'undefined' && (window.location.hostname.toLowerCase() === 'pyjama-dz.net' || window.location.hostname.toLowerCase() === 'www.pyjama-dz.net');
@@ -65,6 +64,7 @@ export const normalizeProduct = (p) => {
 
   return {
     ...p,
+    sku: p.sku || p.barcode || '',
     colorVariants: Array.isArray(colorVariants) ? colorVariants : [],
     isHidden,
     is_hidden: isHidden,
@@ -190,11 +190,12 @@ export default function App() {
     
     // 1. Subscribe to real-time database changes with instant in-memory state updates
     const isAdmin = checkIsAdminPath();
+    const channelSuffix = `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
     let productsSub = null;
 
     // Only subscribe to live product database updates if in admin mode
     if (isAdmin) {
-      productsSub = supabase.channel('products_realtime_channel')
+      productsSub = supabase.channel(`products_realtime_${channelSuffix}`)
         .on('postgres_changes', { event: '*', schema: 'public', table: 'products' }, payload => {
           if (payload.eventType === 'UPDATE' && payload.new) {
             const pending = pendingUpdatesRef.current[payload.new.id];
@@ -236,21 +237,21 @@ export default function App() {
 
     // Only subscribe to private backoffice data if on an admin/staff route (saves massive client bandwidth)
     if (isAdmin) {
-      ordersSub = supabase.channel('orders_realtime_channel')
+      ordersSub = supabase.channel(`orders_realtime_${channelSuffix}`)
         .on('postgres_changes', { event: '*', schema: 'public', table: 'orders' }, handleOrderRealtimePayload)
         .subscribe();
 
-      suppliersSub = supabase.channel('suppliers_channel')
+      suppliersSub = supabase.channel(`suppliers_${channelSuffix}`)
         .on('postgres_changes', { event: '*', schema: 'public', table: 'suppliers' }, payload => {
           fetchData('suppliers', setSuppliers);
         }).subscribe();
 
-      expensesSub = supabase.channel('expenses_channel')
+      expensesSub = supabase.channel(`expenses_${channelSuffix}`)
         .on('postgres_changes', { event: '*', schema: 'public', table: 'expenses' }, payload => {
           fetchData('expenses', setExpenses);
         }).subscribe();
 
-      settingsSub = supabase.channel('settings_channel')
+      settingsSub = supabase.channel(`settings_${channelSuffix}`)
         .on('postgres_changes', { event: '*', schema: 'public', table: 'settings' }, payload => {
           fetchSettings();
         }).subscribe();
@@ -276,12 +277,24 @@ export default function App() {
       });
     };
 
+    const handleStorageSync = (e) => {
+      if (e.key === 'pyjama_products_cache' && e.newValue) {
+        try {
+          const parsed = JSON.parse(e.newValue);
+          if (Array.isArray(parsed) && parsed.length > 0) {
+            setProducts(parsed.map(normalizeProduct));
+          }
+        } catch {}
+      }
+    };
+
     window.addEventListener('focus', handleFocusOrVisible);
     document.addEventListener('visibilitychange', handleFocusOrVisible);
     window.addEventListener('beforeunload', handleBeforeUnload);
+    window.addEventListener('storage', handleStorageSync);
 
     return () => {
-      supabase.removeChannel(productsSub);
+      if (productsSub) supabase.removeChannel(productsSub);
       if (ordersSub) supabase.removeChannel(ordersSub);
       if (suppliersSub) supabase.removeChannel(suppliersSub);
       if (expensesSub) supabase.removeChannel(expensesSub);
@@ -289,6 +302,7 @@ export default function App() {
       window.removeEventListener('focus', handleFocusOrVisible);
       document.removeEventListener('visibilitychange', handleFocusOrVisible);
       window.removeEventListener('beforeunload', handleBeforeUnload);
+      window.removeEventListener('storage', handleStorageSync);
     };
   }, []);
 
@@ -372,7 +386,14 @@ export default function App() {
     let data = null;
     let error = null;
 
-    if (table === 'products' && !isAdmin) {
+    const isLocalHost = typeof window !== 'undefined' && /^(localhost|127\.0\.0\.1)$/i.test(window.location.hostname);
+    let hasRecentLocalMutation = false;
+    try {
+      const mutAt = Number(localStorage.getItem('pyjama_products_local_mutation_at') || 0);
+      hasRecentLocalMutation = Boolean(mutAt && (Date.now() - mutAt < 60000));
+    } catch {}
+
+    if (table === 'products' && !isAdmin && !isLocalHost && !hasRecentLocalMutation) {
       try {
         const edgeRes = await fetch('/api/products-cache');
         if (edgeRes.ok) {
@@ -482,7 +503,10 @@ export default function App() {
             pendingUpdatesRef.current[id] = { product: finalProduct, changedVariant, timestamp: Date.now() };
             setProducts(prev => {
               const nextList = prev.map(p => p.id === id ? finalProduct : p);
-              try { localStorage.setItem('pyjama_products_cache', JSON.stringify(nextList)); } catch(e) {}
+              try {
+                localStorage.setItem('pyjama_products_cache', JSON.stringify(nextList));
+                localStorage.setItem('pyjama_products_local_mutation_at', String(Date.now()));
+              } catch(e) {}
               return nextList;
             });
           }
@@ -562,7 +586,10 @@ export default function App() {
           pendingUpdatesRef.current[id] = { product: finalProduct, changedVariant: lastChangedVariant, timestamp: Date.now() };
           setProducts(prev => {
             const nextList = prev.map(p => p.id === id ? finalProduct : p);
-            try { localStorage.setItem('pyjama_products_cache', JSON.stringify(nextList)); } catch(e) {}
+            try {
+              localStorage.setItem('pyjama_products_cache', JSON.stringify(nextList));
+              localStorage.setItem('pyjama_products_local_mutation_at', String(Date.now()));
+            } catch(e) {}
             return nextList;
           });
 
@@ -707,7 +734,7 @@ export default function App() {
   };
 
   const sanitizeProductForDb = (prodObj) => {
-    const validProductColumns = ['title', 'category', 'purchasePrice', 'price', 'oldPrice', 'supplier', 'images', 'barcode', 'description', 'colorVariants', 'stock', 'created_at'];
+    const validProductColumns = ['title', 'category', 'purchasePrice', 'price', 'oldPrice', 'supplier', 'images', 'barcode', 'description', 'colorVariants', 'created_at'];
     const sanitized = {};
     validProductColumns.forEach(col => {
       if (prodObj && prodObj[col] !== undefined) {
@@ -750,6 +777,121 @@ export default function App() {
     }
   };
 
+  const triggerCodPilotOrderPush = async (orderId, { isAbandoned = false, forceResend = false, keepalive = false } = {}) => {
+    if (!orderId) return null;
+    try {
+      const res = await fetch('/api/codpilot-order', {
+        method: 'POST',
+        keepalive,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ orderId, isAbandoned, forceResend })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (data?.items) {
+        setOrders(prev => prev.map(o => o.id === orderId ? {
+          ...o,
+          items: data.items,
+          ...(data.codpilotTracking && !o.trackingNumber ? { trackingNumber: String(data.codpilotTracking) } : {})
+        } : o));
+      } else if (!res.ok && checkIsAdminPath()) {
+        // Re-fetch or mark local sync error if API persisted it
+        fetchData('orders', setOrders);
+      }
+      if (forceResend) {
+        if (res.ok && data?.success) {
+          showToast(isAbandoned ? '✅ تم إرسال الطلبية المتروكة إلى CodPilot بنجاح' : '✅ تم إرسال الطلبية إلى CodPilot بنجاح', 'success');
+        } else {
+          showToast(`⚠️ تعذر الإرسال إلى CodPilot: ${data?.error || 'يرجى التحقق من الـ SKU أو الإعدادات'}`, 'error');
+        }
+      }
+      return data;
+    } catch (err) {
+      console.error('CodPilot push error:', err);
+      if (forceResend) {
+        showToast('⚠️ حدث خطأ في الاتصال مع خادم CodPilot', 'error');
+      }
+      return null;
+    }
+  };
+
+  const handleSyncCodPilot = async ({ silent = false } = {}) => {
+    try {
+      const secretToken = import.meta.env.VITE_ADMIN_PARCEL_SECRET || 'pyjama_dz_sec_99a8b7c6d5e4f3';
+      const res = await fetch('/api/codpilot-sync', {
+        method: 'GET',
+        headers: { 'x-admin-token': secretToken }
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data?.success) {
+        if (!silent) {
+          showToast(`⚠️ تعذرت مزامنة CodPilot: ${data?.error || 'خطأ غير معروف'}`, 'error');
+        }
+        return null;
+      }
+
+      try {
+        localStorage.setItem('codpilot_last_auto_sync', String(Date.now()));
+      } catch (e) {}
+
+      if (data.restoredOrdersCount > 0 || data.updatedStatusOnlyCount > 0) {
+        if (data.restoredOrdersCount > 0) {
+          pendingUpdatesRef.current = {};
+          try { localStorage.setItem('pyjama_products_local_mutation_at', String(Date.now())); } catch {}
+        }
+        await Promise.all([fetchData('orders', setOrders), fetchData('products', setProducts)]);
+      }
+
+      if (!silent) {
+        if (data.restoredOrdersCount > 0) {
+          showToast(`✅ تمت المزامنة: تم استرجاع مخزون ${data.restoredOrdersCount} طلبية ملغاة / روتور بنجاح!`, 'success');
+        } else {
+          showToast(`✅ المخزون محدث (${data.checkedCodPilot || 0} طلبية مفحوصة في CodPilot — لا توجد ملغيات أو روتور جديدة)`, 'info');
+        }
+      }
+      return data;
+    } catch (err) {
+      console.error('CodPilot sync error:', err);
+      if (!silent) {
+        showToast('⚠️ خطأ أثناء الاتصال بخادم المزامنة مع CodPilot', 'error');
+      }
+      return null;
+    }
+  };
+
+  /**
+   * Fetch authoritative live product rows directly from Supabase before any stock mutation
+   * so stale React state or CDN caches never overwrite real database inventory.
+   */
+  const fetchLiveWorkingProducts = async (orderItems, fallbackProducts) => {
+    const baseList = Array.isArray(fallbackProducts) ? [...fallbackProducts] : [];
+    try {
+      const ids = Array.from(new Set(
+        (orderItems || []).map(i => i?.productId).filter(Boolean).map(id => String(id).trim())
+      ));
+      const allHaveProductId = Array.isArray(orderItems) && orderItems.length > 0 &&
+        orderItems.every(i => !i || i.isDiscount || i._incompleteVariant || i.productId);
+      let query = supabase.from('products').select('id,title,category,barcode,colorVariants');
+      if (ids.length > 0 && allHaveProductId) {
+        query = query.in('id', ids);
+      }
+      const { data: liveRows, error } = await query;
+      if (!error && Array.isArray(liveRows) && liveRows.length > 0) {
+        const byId = new Map(liveRows.map(r => [String(r.id).trim().toLowerCase(), normalizeProduct(r)]));
+        const merged = baseList.map(p => byId.get(String(p?.id || '').trim().toLowerCase()) || p);
+        liveRows.forEach(r => {
+          const k = String(r.id).trim().toLowerCase();
+          if (!merged.some(p => String(p?.id || '').trim().toLowerCase() === k)) {
+            merged.push(normalizeProduct(r));
+          }
+        });
+        return merged;
+      }
+    } catch (err) {
+      console.warn('Live product stock fetch fallback:', err?.message || err);
+    }
+    return baseList;
+  };
+
   const deductStockForOrder = async (newOrder) => {
     const orderItems = newOrder.items || (newOrder.productId || newOrder.product ? [{
       productId: newOrder.productId,
@@ -771,7 +913,7 @@ export default function App() {
       newOrder.deliveryMode === 'gros'
     );
 
-    let workingProducts = [...products];
+    let workingProducts = await fetchLiveWorkingProducts(orderItems, products);
     const soldItemsCollected = [];
 
     for (const item of orderItems) {
@@ -902,18 +1044,27 @@ export default function App() {
 
           updatedPayload.colorVariants = updatedVariants;
         } else {
-          const currentStock = parseInt(product.stock) || 0;
-          updatedPayload.stock = Math.max(0, currentStock - itemQty);
+          updatedPayload.colorVariants = [{
+            color: (item.color && item.color !== 'غير محدد') ? item.color : 'Standard',
+            colorHex: '#CBD5E1',
+            image: '',
+            stock: { [(item.size && item.size !== 'غير محدد') ? item.size : 'Standard']: 0 }
+          }];
         }
 
         const safePayload = sanitizeProductForDb(updatedPayload);
         if (Object.keys(safePayload).length > 0) {
-          const updatedProductFull = { ...product, ...safePayload };
-          pendingUpdatesRef.current[product.id] = { product: updatedProductFull, timestamp: Date.now() };
+          const { data: updatedDbRows, error: updErr } = await supabase
+            .from('products')
+            .update(safePayload)
+            .eq('id', product.id)
+            .select();
+          const committedProd = (!updErr && Array.isArray(updatedDbRows) && updatedDbRows[0])
+            ? normalizeProduct(updatedDbRows[0])
+            : { ...product, ...safePayload };
+          pendingUpdatesRef.current[product.id] = { product: committedProd, timestamp: Date.now() };
           const targetIdStr = String(product.id).trim().toLowerCase();
-          workingProducts = workingProducts.map(p => (String(p.id).trim().toLowerCase() === targetIdStr ? updatedProductFull : p));
-
-          await supabase.from('products').update(safePayload).eq('id', product.id);
+          workingProducts = workingProducts.map(p => (String(p.id).trim().toLowerCase() === targetIdStr ? committedProd : p));
 
           if (!alreadyCapturedForThisItem && typeof targetVariantIdx === 'number' && targetVariantIdx >= 0) {
             soldItemsCollected.push({
@@ -930,8 +1081,10 @@ export default function App() {
     }
 
     setProducts([...workingProducts]);
-    try { localStorage.setItem('pyjama_products_cache', JSON.stringify(workingProducts)); } catch (e) {}
-    fetchData('products', setProducts);
+    try {
+      localStorage.setItem('pyjama_products_cache', JSON.stringify(workingProducts));
+      localStorage.setItem('pyjama_products_local_mutation_at', String(Date.now()));
+    } catch (e) {}
 
     const soldProductIds = orderItems.map(i => i.productId).filter(Boolean);
     fetch('/api/check-low-stock', {
@@ -941,8 +1094,20 @@ export default function App() {
     }).catch(e => console.error("Low stock check error:", e));
   };
 
-  const handleSaveAbandonedOrder = async (draftPayload, existingDraftId = null, useKeepalive = false) => {
+  const handleSaveAbandonedOrder = async (draftPayload, existingDraftId = null, options = false) => {
     try {
+      const opts = typeof options === 'boolean'
+        ? { keepalive: options, sendToCodPilot: options }
+        : (options || {});
+      const useKeepalive = Boolean(opts.keepalive);
+      const sendToCodPilot = Boolean(opts.sendToCodPilot);
+      const codpilotOnly = Boolean(opts.codpilotOnly);
+
+      if (codpilotOnly && existingDraftId) {
+        void triggerCodPilotOrderPush(existingDraftId, { isAbandoned: true, keepalive: useKeepalive });
+        return { id: existingDraftId };
+      }
+
       const cleanPhone = String(draftPayload?.phone || '').replace(/\D/g, '');
       if (cleanPhone.length < 9) return null;
 
@@ -954,9 +1119,14 @@ export default function App() {
       });
 
       if (useKeepalive) {
+        const clientUuid = existingDraftId || (typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : null);
         const targetUrl = existingDraftId
           ? `${supabaseUrl}/rest/v1/orders?id=eq.${encodeURIComponent(existingDraftId)}&status=eq.abandonnee`
           : `${supabaseUrl}/rest/v1/orders`;
+        const keepaliveBody = existingDraftId
+          ? sanitized
+          : (clientUuid ? { ...sanitized, id: clientUuid } : sanitized);
+
         fetch(targetUrl, {
           method: existingDraftId ? 'PATCH' : 'POST',
           keepalive: true,
@@ -966,9 +1136,13 @@ export default function App() {
             'Content-Type': 'application/json',
             'Prefer': 'return=minimal'
           },
-          body: JSON.stringify(sanitized)
+          body: JSON.stringify(keepaliveBody)
         }).catch(() => {});
-        return null;
+
+        if (sendToCodPilot && clientUuid) {
+          void triggerCodPilotOrderPush(clientUuid, { isAbandoned: true, keepalive: true });
+        }
+        return clientUuid ? { id: clientUuid } : null;
       }
 
       if (existingDraftId) {
@@ -982,6 +1156,9 @@ export default function App() {
 
         if (!updErr && updated) {
           setOrders(prev => prev.map(o => o.id === updated.id ? { ...o, ...updated } : o));
+          if (sendToCodPilot) {
+            void triggerCodPilotOrderPush(updated.id, { isAbandoned: true });
+          }
           return updated;
         }
       }
@@ -994,6 +1171,9 @@ export default function App() {
 
       if (!insErr && inserted) {
         setOrders(prev => (prev.some(o => o.id === inserted.id) ? prev : [inserted, ...prev]));
+        if (sendToCodPilot) {
+          void triggerCodPilotOrderPush(inserted.id, { isAbandoned: true });
+        }
         return inserted;
       }
       return null;
@@ -1080,6 +1260,7 @@ export default function App() {
       if (!error && insertedOrder) {
         setOrders(prev => [insertedOrder, ...prev.filter(o => o.id !== insertedOrder.id && o.id !== _abandonedDraftId)]);
         triggerOrderWhatsAppConfirmation(insertedOrder);
+        void triggerCodPilotOrderPush(insertedOrder.id, { isAbandoned: false, keepalive: true });
         await deductStockForOrder(newOrder);
       }
       return insertedOrder;
@@ -1121,7 +1302,7 @@ export default function App() {
           qty: orderToUpdate.qty || 1
         }] : []);
 
-        let workingProducts = [...products];
+        let workingProducts = await fetchLiveWorkingProducts(orderItems, products);
 
         for (const item of orderItems) {
           if (item.isDiscount) continue;
@@ -1252,80 +1433,47 @@ export default function App() {
 
               updatedPayload.colorVariants = updatedVariants;
             } else {
-              const currentStock = parseInt(product.stock) || 0;
-              updatedPayload.stock = currentStock + restoreQty;
+              updatedPayload.colorVariants = [{
+                color: (item.color && item.color !== 'غير محدد') ? item.color : 'Standard',
+                colorHex: '#CBD5E1',
+                image: '',
+                stock: { [(item.size && item.size !== 'غير محدد') ? item.size : 'Standard']: restoreQty }
+              }];
             }
 
             const safePayload = sanitizeProductForDb(updatedPayload);
             if (Object.keys(safePayload).length > 0) {
-              const updatedProductFull = { ...product, ...safePayload };
-              
-              pendingUpdatesRef.current[product.id] = { 
-                product: updatedProductFull, 
-                timestamp: Date.now() 
+              const { data: updatedDbRows, error: updErr } = await supabase
+                .from('products')
+                .update(safePayload)
+                .eq('id', product.id)
+                .select();
+              const committedProd = (!updErr && Array.isArray(updatedDbRows) && updatedDbRows[0])
+                ? normalizeProduct(updatedDbRows[0])
+                : { ...product, ...safePayload };
+
+              pendingUpdatesRef.current[product.id] = {
+                product: committedProd,
+                timestamp: Date.now()
               };
 
               const targetIdStr = String(product.id).trim().toLowerCase();
               workingProducts = workingProducts.map(p => {
                 const pIdStr = String(p.id).trim().toLowerCase();
-                return pIdStr === targetIdStr ? updatedProductFull : p;
+                return pIdStr === targetIdStr ? committedProd : p;
               });
-
-              await supabase.from('products').update(safePayload).eq('id', product.id);
             }
           }
         }
 
         setProducts([...workingProducts]);
-        try { localStorage.setItem('pyjama_products_cache', JSON.stringify(workingProducts)); } catch(e) {}
-        fetchData('products', setProducts);
+        try {
+          localStorage.setItem('pyjama_products_cache', JSON.stringify(workingProducts));
+          localStorage.setItem('pyjama_products_local_mutation_at', String(Date.now()));
+        } catch(e) {}
       }
 
-      // Process delivery API if status is changed to confirmee and no tracking number exists
-      if (newStatus === 'confirmee' && orderToUpdate) {
-        const isHanoutOrPos = Boolean(
-          orderToUpdate.isPos === true || 
-          orderToUpdate.clientName === 'زبون المحل (بيع حضوري)' || 
-          orderToUpdate.commune === 'المتجر الحضوري'
-        );
-
-        if (!isHanoutOrPos && !orderToUpdate.trackingNumber && !orderToUpdate.tracking_number) {
-          // Double check fresh database state to prevent race conditions with WhatsApp bot
-          let alreadyHasTracking = false;
-          try {
-            const { data: dbOrder } = await supabase.from('orders').select('trackingNumber,shippingLabelUrl,deliveryCompany').eq('id', orderId).maybeSingle();
-            if (dbOrder && dbOrder.trackingNumber) {
-              alreadyHasTracking = true;
-              updatePayload.trackingNumber = dbOrder.trackingNumber;
-              updatePayload.shippingLabelUrl = dbOrder.shippingLabelUrl || '';
-              updatePayload.deliveryCompany = dbOrder.deliveryCompany || orderToUpdate.deliveryCompany || 'yalidine';
-            }
-          } catch (e) {}
-
-          if (!alreadyHasTracking && !parcelCreationLockRef.current.has(orderId)) {
-            parcelCreationLockRef.current.add(orderId);
-            try {
-              showToast('⏳ جاري إنشاء بوليصة الشحن لدى شركة التوصيل...', 'info');
-              const deliveryResult = await processOrderDelivery(orderToUpdate);
-              if (deliveryResult && deliveryResult.success && deliveryResult.trackingNumber) {
-                const compName = deliveryResult.deliveryCompany || orderToUpdate.deliveryCompany || 'yalidine';
-                updatePayload.trackingNumber = deliveryResult.trackingNumber;
-                updatePayload.shippingLabelUrl = deliveryResult.shippingLabelUrl || '';
-                updatePayload.deliveryCompany = compName;
-                showToast(`✅ تم إنشاء الطرد بنجاح لدى ${compName === 'zrexpress' ? 'ZR Express' : 'Yalidine'} (تتبع: ${deliveryResult.trackingNumber})`, 'success');
-              } else {
-                console.error('Failed to process delivery API:', deliveryResult?.error);
-                showToast(`⚠️ تعذر إنشاء الطرد تلقائياً: ${deliveryResult?.error || 'يرجى مراجعة بيانات الطلب'}`, 'error');
-              }
-            } catch (err) {
-              console.error('Failed to process delivery API:', err);
-              showToast(`⚠️ خطأ في الاتصال أثناء إنشاء الطرد: ${err.message}`, 'error');
-            } finally {
-              parcelCreationLockRef.current.delete(orderId);
-            }
-          }
-        }
-      }
+      // Direct site parcel dispatch via Yalidine/ZR is disabled because confirmation & shipping are handled in CodPilot.
 
       const { error: finalOrderErr } = await supabase.from('orders').update(updatePayload).eq('id', orderId);
       if (!finalOrderErr) {
@@ -1661,6 +1809,8 @@ export default function App() {
             onPlaceOrder={handlePlaceOrder}
             onUpdateStatus={handleUpdateOrderStatus}
             onDeleteOrder={handleDeleteOrder}
+            onSyncCodPilot={handleSyncCodPilot}
+            onResendCodPilot={(orderId, isAbandoned = false) => triggerCodPilotOrderPush(orderId, { isAbandoned, forceResend: true })}
             products={products}
             onAddProduct={handleAddProduct}
             onUpdateProduct={handleUpdateProduct}

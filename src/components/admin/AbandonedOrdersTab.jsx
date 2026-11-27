@@ -1,5 +1,5 @@
 import React, { useState, useMemo } from 'react';
-import { ShoppingCart, Phone, MessageCircle, ArrowRightCircle, Trash2, Search, MapPin, Clock, RefreshCw, CheckCircle2, AlertTriangle, Copy, Package } from 'lucide-react';
+import { ShoppingCart, Phone, MessageCircle, ArrowRightCircle, Trash2, Search, MapPin, Clock, RefreshCw, CheckCircle2, Copy, Package } from 'lucide-react';
 import { formatPrice } from '../../utils/formatUtils';
 import { showToast } from '../../utils/toast';
 
@@ -32,14 +32,13 @@ function buildWhatsAppFollowupUrl(order) {
 export default function AbandonedOrdersTab({
   abandonedOrders = [],
   products = [],
-  onConvertAbandonedOrder,
+  onResendCodPilot,
   onDeleteOrder,
   onRefreshOrders
 }) {
   const [searchQuery, setSearchQuery] = useState('');
-  const [convertingId, setConvertingId] = useState(null);
+  const [resendingId, setResendingId] = useState(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState(null);
-  const [variantOverrides, setVariantOverrides] = useState({});
 
   const filteredOrders = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -66,33 +65,13 @@ export default function AbandonedOrdersTab({
     return products.find(p => String(p?.title || '').trim().toLowerCase() === cleanTitle) || null;
   };
 
-  const buildConversionPatch = (order) => {
-    const ov = variantOverrides[order.id];
-    if (!ov) return {};
-    const items = Array.isArray(order.items) ? order.items.map((it, idx) => {
-      if (idx !== 0) return it;
-      const nextColor = ov.color !== undefined ? ov.color : it.color;
-      const nextSize = ov.size !== undefined ? ov.size : it.size;
-      const baseTitle = String(it.product || '').replace(/\s*\([^)]*\)\s*$/, '').trim();
-      const label = (nextColor && nextColor !== 'غير محدد' && nextColor !== 'Standard' && nextColor !== 'Couleur Standard')
-        ? `${baseTitle} (${nextColor})`
-        : baseTitle;
-      return { ...it, color: nextColor, size: nextSize, product: label, _incompleteVariant: false };
-    }) : order.items;
-    const productLabel = Array.isArray(items) && items.length > 0
-      ? items.map(i => `${i.product} (x${i.qty || 1})`).join(' + ')
-      : order.product;
-    return { items, product: productLabel };
-  };
-
-  const handleConvert = async (order, targetStatus) => {
-    if (!onConvertAbandonedOrder || convertingId) return;
-    setConvertingId(order.id);
+  const handlePushCodPilot = async (order) => {
+    if (!onResendCodPilot || resendingId) return;
+    setResendingId(order.id);
     try {
-      const patch = buildConversionPatch(order);
-      await onConvertAbandonedOrder(order, targetStatus, patch);
+      await onResendCodPilot(order.id, true);
     } finally {
-      setConvertingId(null);
+      setResendingId(null);
     }
   };
 
@@ -215,28 +194,16 @@ export default function AbandonedOrdersTab({
           {filteredOrders.map(order => {
             const prodRef = findProductRef(order);
             const firstItem = Array.isArray(order.items) && order.items[0] ? order.items[0] : null;
-            const currentOv = variantOverrides[order.id] || {};
-            const displayColor = currentOv.color !== undefined ? currentOv.color : (firstItem?.color || 'غير محدد');
-            const displaySize = currentOv.size !== undefined ? currentOv.size : (firstItem?.size || 'غير محدد');
+            const displayColor = firstItem?.color || 'غير محدد';
+            const displaySize = firstItem?.size || 'غير محدد';
+            const itemSku = firstItem?.sku || firstItem?.barcode || prodRef?.sku || prodRef?.barcode || '';
             const prodImg = prodRef?.images?.[0] || prodRef?.image || '';
-
-            const colorVariants = Array.isArray(prodRef?.colorVariants) ? prodRef.colorVariants : [];
-            const matchedVariantObj = colorVariants.find(cv => cv?.color === displayColor) || colorVariants[0] || null;
-            const availableSizesForProd = matchedVariantObj?.stock && typeof matchedVariantObj.stock === 'object'
-              ? Object.keys(matchedVariantObj.stock)
-              : (Array.isArray(prodRef?.sizes) ? prodRef.sizes : []);
-
-            const isMissingVariant = !displayColor || displayColor === 'غير محدد' || !displaySize || displaySize === 'غير محدد';
-            const hasDeliveryDetails = Boolean(
-              order.wilaya &&
-              order.deliveryCompany &&
-              order.deliveryCompany !== 'غير محدد' &&
-              order.deliveryMode &&
-              order.deliveryMode !== 'غير محدد'
-            );
+            const cpMeta = firstItem?._cp || {};
+            const isSentToCodPilot = Boolean(cpMeta.sent);
+            const cpError = cpMeta.error || '';
 
             const cleanDigits = String(order.phone || '').replace(/\D/g, '');
-            const isConverting = convertingId === order.id;
+            const isResending = resendingId === order.id;
 
             return (
               <div
@@ -325,56 +292,18 @@ export default function AbandonedOrdersTab({
                       <span>اللون: <strong style={{ color: displayColor === 'غير محدد' ? '#DC2626' : '#1E293B' }}>{displayColor}</strong></span>
                       <span>•</span>
                       <span>المقاس: <strong style={{ color: displaySize === 'غير محدد' ? '#DC2626' : '#1E293B' }}>{displaySize}</strong></span>
+                      {itemSku && (
+                        <>
+                          <span>•</span>
+                          <span style={{ fontFamily: 'monospace', color: '#4338CA', direction: 'ltr' }}>SKU: {itemSku}</span>
+                        </>
+                      )}
                     </div>
                     <div style={{ marginTop: '4px', fontWeight: 900, fontSize: '0.95rem', color: 'var(--burgundy)', direction: 'ltr', textAlign: 'right' }}>
                       {formatPrice(order.price || 0)} DA
                     </div>
                   </div>
                 </div>
-
-                {/* Inline Color / Size Quick Rescue if incomplete */}
-                {isMissingVariant && (colorVariants.length > 0 || availableSizesForProd.length > 0) && (
-                  <div style={{
-                    background: '#FFFBEB',
-                    border: '1px solid #FDE68A',
-                    borderRadius: '10px',
-                    padding: '10px',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    gap: '8px'
-                  }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.78rem', fontWeight: 800, color: '#B45309' }}>
-                      <AlertTriangle size={14} />
-                      <span>الزبون لم يحدد اللون أو المقاس — اخترهما هنا بعد الاتصال به:</span>
-                    </div>
-                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
-                      {colorVariants.length > 0 && (
-                        <select
-                          value={displayColor === 'غير محدد' ? '' : displayColor}
-                          onChange={(e) => setVariantOverrides(prev => ({ ...prev, [order.id]: { ...prev[order.id], color: e.target.value || 'غير محدد' } }))}
-                          style={{ padding: '6px 8px', borderRadius: '8px', border: '1px solid #FCD34D', fontSize: '0.82rem', fontWeight: 700, background: 'white' }}
-                        >
-                          <option value="">-- اللون --</option>
-                          {colorVariants.map((cv, i) => (
-                            <option key={i} value={cv.color}>{cv.color}</option>
-                          ))}
-                        </select>
-                      )}
-                      {availableSizesForProd.length > 0 && (
-                        <select
-                          value={displaySize === 'غير محدد' ? '' : displaySize}
-                          onChange={(e) => setVariantOverrides(prev => ({ ...prev, [order.id]: { ...prev[order.id], size: e.target.value || 'غير محدد' } }))}
-                          style={{ padding: '6px 8px', borderRadius: '8px', border: '1px solid #FCD34D', fontSize: '0.82rem', fontWeight: 700, background: 'white' }}
-                        >
-                          <option value="">-- المقاس --</option>
-                          {availableSizesForProd.map((sz, i) => (
-                            <option key={i} value={sz}>{sz}</option>
-                          ))}
-                        </select>
-                      )}
-                    </div>
-                  </div>
-                )}
 
                 {/* Location & Delivery Info */}
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', fontSize: '0.8rem', fontWeight: 700, color: '#475569' }}>
@@ -437,57 +366,63 @@ export default function AbandonedOrdersTab({
                   </a>
                 </div>
 
-                {/* Conversion & Delete Row */}
-                <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', paddingTop: '6px', borderTop: '1px dashed #E2E8F0' }}>
-                  <button
-                    type="button"
-                    disabled={isConverting}
-                    onClick={() => handleConvert(order, 'nouvelle')}
-                    style={{
+                {/* CodPilot Sync Status & Actions Row */}
+                <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center', paddingTop: '6px', borderTop: '1px dashed #E2E8F0' }}>
+                  {isSentToCodPilot ? (
+                    <div style={{
                       flex: 1,
-                      minWidth: '160px',
                       display: 'flex',
                       alignItems: 'center',
-                      justifyContent: 'center',
-                      gap: '6px',
-                      padding: '10px 12px',
+                      justifyContent: 'space-between',
+                      gap: '8px',
+                      padding: '8px 12px',
                       borderRadius: '10px',
-                      border: 'none',
-                      background: 'var(--burgundy)',
-                      color: 'white',
+                      background: '#ECFDF5',
+                      border: '1px solid #A7F3D0',
+                      color: '#065F46',
                       fontWeight: 800,
-                      fontSize: '0.84rem',
-                      cursor: isConverting ? 'wait' : 'pointer',
-                      opacity: isConverting ? 0.7 : 1
-                    }}
-                  >
-                    <ArrowRightCircle size={16} />
-                    <span>{isConverting ? 'جاري التحويل...' : 'تحويل للطلبيات الجديدة'}</span>
-                  </button>
-
-                  {hasDeliveryDetails && !isMissingVariant && (
+                      fontSize: '0.82rem'
+                    }}>
+                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                        <CheckCircle2 size={15} />
+                        وصلت لـ CodPilot {cpMeta.codpilotTracking ? `(${cpMeta.codpilotTracking})` : ''}
+                      </span>
+                      <button
+                        type="button"
+                        disabled={isResending}
+                        onClick={() => handlePushCodPilot(order)}
+                        title="إعادة الإرسال لـ CodPilot"
+                        style={{ background: 'white', border: '1px solid #A7F3D0', borderRadius: '6px', padding: '4px 8px', fontSize: '0.74rem', fontWeight: 800, color: '#047857', cursor: 'pointer' }}
+                      >
+                        {isResending ? '...' : '🔄 إعادة'}
+                      </button>
+                    </div>
+                  ) : (
                     <button
                       type="button"
-                      disabled={isConverting}
-                      onClick={() => handleConvert(order, 'confirmee')}
+                      disabled={isResending}
+                      onClick={() => handlePushCodPilot(order)}
+                      title={cpError || 'إرسال الطلبية المتروكة إلى CodPilot'}
                       style={{
+                        flex: 1,
+                        minWidth: '170px',
                         display: 'flex',
                         alignItems: 'center',
                         justifyContent: 'center',
-                        gap: '5px',
+                        gap: '6px',
                         padding: '10px 12px',
                         borderRadius: '10px',
                         border: 'none',
-                        background: '#059669',
+                        background: cpError ? '#D97706' : '#4F46E5',
                         color: 'white',
                         fontWeight: 800,
-                        fontSize: '0.82rem',
-                        cursor: isConverting ? 'wait' : 'pointer',
-                        opacity: isConverting ? 0.7 : 1
+                        fontSize: '0.84rem',
+                        cursor: isResending ? 'wait' : 'pointer',
+                        opacity: isResending ? 0.7 : 1
                       }}
                     >
-                      <CheckCircle2 size={15} />
-                      <span>تأكيد وشحن</span>
+                      <ArrowRightCircle size={16} />
+                      <span>{isResending ? 'جاري الإرسال...' : (cpError ? '⚠️ إعادة المحاولة لـ CodPilot' : '🚀 إرسال إلى CodPilot')}</span>
                     </button>
                   )}
 

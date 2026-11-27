@@ -5,14 +5,24 @@ import * as XLSX from 'xlsx';
 import { getClientReputation } from '../../utils/reputation';
 import { formatPrice } from '../../utils/formatUtils';
 
-export default function OrdersTab({ orders, products = [], settings, onPlaceOrder, onUpdateProduct, onUpdateStatus, onOpenPos, onRefreshOrders }) {
+export default function OrdersTab({
+  orders,
+  products = [],
+  settings,
+  onRefreshOrders,
+  onSyncCodPilot,
+  isSyncingCodPilot = false,
+  lastCodPilotSyncAt = null,
+  onResendCodPilot
+}) {
   const [printingOrder, setPrintingOrder] = useState(null);
   const [orderFilter, setOrderFilter] = useState('livraison');
   const [selectedOrderDetails, setSelectedOrderDetails] = useState(null);
   const [isRefreshing, setIsRefreshing] = useState(false);
+  const [resendingOrderId, setResendingOrderId] = useState(null);
 
-  // Filter States: Status & Period (Default: Nouvelle & All times)
-  const [statusFilter, setStatusFilter] = useState('nouvelle');
+  // Filter States: Status & Period (Default: All orders & All times, since History tab was merged here)
+  const [statusFilter, setStatusFilter] = useState('all');
   const [dateFilter, setDateFilter] = useState('all');
   const [customStartDate, setCustomStartDate] = useState('');
   const [customEndDate, setCustomEndDate] = useState('');
@@ -28,18 +38,12 @@ export default function OrdersTab({ orders, products = [], settings, onPlaceOrde
     };
   }, [selectedOrderDetails]);
 
-  // Active orders: orders matching the current status filter or active processing statuses
+  // Show all non-abandoned orders continuously (no archive hiding since History tab is removed)
   const activeOrders = orders.filter(o => {
-    // If user filtered by a specific status, include all matching orders regardless of archive flag:
     if (statusFilter !== 'all') {
       return o.status === statusFilter;
     }
-    // Default 'all' view: show all active/processing orders:
-    // nouvelle, en_attente, ne_repond_pas_1, ne_repond_pas_2, and confirmee!
-    if (['nouvelle', 'en_attente', 'ne_repond_pas_1', 'ne_repond_pas_2', 'confirmee'].includes(o.status)) {
-      return true;
-    }
-    return o.archived === false;
+    return true;
   });
 
   const isExchangeOrReturn = (order) => {
@@ -146,9 +150,9 @@ export default function OrdersTab({ orders, products = [], settings, onPlaceOrde
     return true;
   });
 
-  // Export confirmed orders to Excel with exactly 3 aggregated columns:
+  // Export confirmed orders to Excel with 3 aggregated columns:
   // 1: المنتوج (Produit)
-  // 2: الباركود (Code-barres)
+  // 2: SKU
   // 3: الكمية (Quantité)
   const exportConfirmedOrdersToExcel = () => {
     const confirmedOrders = filteredDisplayOrders.filter(o => o.status === 'confirmee');
@@ -169,15 +173,15 @@ export default function OrdersTab({ orders, products = [], settings, onPlaceOrde
           const rawTitle = (it.product || it.title || it.name || '').trim();
           if (!rawTitle) return;
 
-          // Resolve barcode
-          let barcode = (it.barcode ? String(it.barcode).trim() : '');
+          // Resolve SKU (or legacy barcode)
+          let barcode = (it.sku || it.barcode ? String(it.sku || it.barcode).trim() : '');
           if (!barcode || barcode === '—') {
             const found = products.find(p => 
               (it.productId && String(p.id) === String(it.productId)) ||
               (p.title && (p.title.trim() === rawTitle || rawTitle.includes(p.title.trim()) || p.title.trim().includes(rawTitle)))
             );
-            if (found && found.barcode) {
-              barcode = String(found.barcode).trim();
+            if (found && (found.sku || found.barcode)) {
+              barcode = String(found.sku || found.barcode).trim();
             }
           }
 
@@ -214,14 +218,14 @@ export default function OrdersTab({ orders, products = [], settings, onPlaceOrde
             pQty = parseInt(match[2], 10) || 1;
           }
 
-          let barcode = (order.barcode ? String(order.barcode).trim() : '');
+          let barcode = (order.sku || order.barcode ? String(order.sku || order.barcode).trim() : '');
           if (!barcode || barcode === '—') {
             const found = products.find(p => 
               (order.productId && String(p.id) === String(order.productId)) ||
               (p.title && (p.title.trim() === pTitle || pTitle.includes(p.title.trim()) || p.title.trim().includes(pTitle)))
             );
-            if (found && found.barcode) {
-              barcode = String(found.barcode).trim();
+            if (found && (found.sku || found.barcode)) {
+              barcode = String(found.sku || found.barcode).trim();
             }
           }
 
@@ -254,7 +258,7 @@ export default function OrdersTab({ orders, products = [], settings, onPlaceOrde
     // Build exactly the 3 requested columns
     const exportRows = Array.from(itemsMap.values()).map(item => ({
       'المنتوج (Produit)': item.title,
-      'الباركود (Code-barres)': item.barcode,
+      'SKU': item.barcode,
       'الكمية (Quantité)': item.qty
     }));
 
@@ -276,11 +280,13 @@ export default function OrdersTab({ orders, products = [], settings, onPlaceOrde
     XLSX.writeFile(workbook, filename);
   };
 
-  const handleConfirmAction = (order) => {
-    if (order.status === 'confirmee') {
-      onUpdateStatus(order.id, 'confirmee', true);
-    } else if (order.status === 'annulee') {
-      onUpdateStatus(order.id, 'annulee', true);
+  const handleResendOrderToCodPilot = async (order) => {
+    if (!onResendCodPilot || resendingOrderId) return;
+    setResendingOrderId(order.id);
+    try {
+      await onResendCodPilot(order.id, false);
+    } finally {
+      setResendingOrderId(null);
     }
   };
 
@@ -382,16 +388,42 @@ export default function OrdersTab({ orders, products = [], settings, onPlaceOrde
         }
       `}</style>
 
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 24 }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 24, flexWrap: 'wrap', gap: '12px' }}>
         <div>
-          <h2 style={{ fontSize: '1.5rem', fontWeight: 800, color: 'var(--burgundy-dark)' }}>
-            📥 الطلبيات الجديدة و قيد المعالجة (Commandes Actives)
+          <h2 style={{ fontSize: '1.5rem', fontWeight: 800, color: 'var(--burgundy-dark)', margin: 0 }}>
+            📥 مراقبة الطلبيات و CodPilot
           </h2>
-          <p style={{ color: 'var(--text-muted)', fontSize: '0.9rem' }}>
-            اختر الحالة من القائمة المنسدلة ثم اضغط على زر التأكيد ليتم حفظ الطلبية في الأرشيف.
+          <p style={{ color: 'var(--text-muted)', fontSize: '0.9rem', margin: '6px 0 0' }}>
+            التأكيد والشحن يتمان عبر CodPilot — هذه الشاشة لمتابعة الطلبيات واسترجاع مخزون الملغيات والروتور.
           </p>
         </div>
-        <div style={{ display: 'flex', gap: '12px', alignItems: 'center', flexWrap: 'wrap' }}>
+        <div style={{ display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap' }}>
+          {onSyncCodPilot && (
+            <button
+              type="button"
+              onClick={onSyncCodPilot}
+              disabled={isSyncingCodPilot}
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '8px',
+                background: '#4F46E5',
+                color: '#FFFFFF',
+                border: 'none',
+                borderRadius: '20px',
+                padding: '9px 16px',
+                fontSize: '0.85rem',
+                fontWeight: 800,
+                cursor: isSyncingCodPilot ? 'wait' : 'pointer',
+                boxShadow: '0 2px 8px rgba(79, 70, 229, 0.25)',
+                opacity: isSyncingCodPilot ? 0.7 : 1
+              }}
+              title={lastCodPilotSyncAt ? `آخر مزامنة: ${new Date(lastCodPilotSyncAt).toLocaleTimeString('fr-FR')}` : 'فحص الملغيات والروتور في CodPilot لإرجاع الستوك'}
+            >
+              <RefreshCw size={15} style={{ animation: isSyncingCodPilot ? 'spin 0.8s linear infinite' : 'none' }} />
+              <span>{isSyncingCodPilot ? 'جاري فحص CodPilot...' : '🔄 مزامنة الملغيات والروتور'}</span>
+            </button>
+          )}
           {onRefreshOrders && (
             <button 
               type="button"
@@ -414,11 +446,11 @@ export default function OrdersTab({ orders, products = [], settings, onPlaceOrde
               title="تحديث الطلبيات مباشرة من السيرفر"
             >
               <RefreshCw size={15} style={{ animation: isRefreshing ? 'spin 0.8s linear infinite' : 'none' }} />
-              <span>{isRefreshing ? 'جاري التحديث...' : 'تحديث الطلبيات'}</span>
+              <span>{isRefreshing ? 'جاري التحديث...' : 'تحديث'}</span>
             </button>
           )}
           <div style={{ background: '#E8F5E9', color: '#2E7D32', padding: '8px 16px', borderRadius: '20px', fontWeight: 800, fontSize: '0.85rem' }}>
-            ● {statusFilter === 'confirmee' ? 'الطلبيات المؤكدة' : (statusFilter === 'nouvelle' ? 'الطلبيات الجديدة' : (statusFilter === 'all' ? 'كل الطلبيات النشطة' : 'الطلبيات المفلترة'))} ({filteredDisplayOrders.length === displayOrders.length ? `${displayOrders.length} طلبية` : `${filteredDisplayOrders.length} من ${displayOrders.length} طلبية`})
+            ● {statusFilter === 'all' ? 'كل الطلبيات' : 'الطلبيات المفلترة'} ({filteredDisplayOrders.length === displayOrders.length ? `${displayOrders.length} طلبية` : `${filteredDisplayOrders.length} من ${displayOrders.length} طلبية`})
           </div>
         </div>
       </div>
@@ -487,23 +519,21 @@ export default function OrdersTab({ orders, products = [], settings, onPlaceOrde
             style={{
               padding: '6px 10px',
               borderRadius: '8px',
-              border: statusFilter !== 'nouvelle' ? '1.5px solid #3B82F6' : '1px solid #CBD5E1',
-              background: statusFilter !== 'nouvelle' ? '#EFF6FF' : '#F8FAFC',
+              border: statusFilter !== 'all' ? '1.5px solid #3B82F6' : '1px solid #CBD5E1',
+              background: statusFilter !== 'all' ? '#EFF6FF' : '#F8FAFC',
               fontSize: '0.82rem',
               fontWeight: 800,
-              color: statusFilter !== 'nouvelle' ? '#1D4ED8' : '#1E293B',
+              color: statusFilter !== 'all' ? '#1D4ED8' : '#1E293B',
               outline: 'none',
               cursor: 'pointer'
             }}
           >
+            <option value="all">🏷️ كل الطلبيات</option>
             <option value="nouvelle">🆕 جديدة (Nouvelle)</option>
-            <option value="all">🏷️ كل الحالات</option>
-            <option value="en_attente">⏳ قيد الانتظار (En attente)</option>
-            <option value="ne_repond_pas_1">📵 لا يجيب 1 (Ne répond pas 1)</option>
-            <option value="ne_repond_pas_2">📵 لا يجيب 2 (Ne répond pas 2)</option>
             <option value="confirmee">📞 مؤكدة (Confirmée)</option>
             <option value="livree">🚚 مستلمة (Livrée)</option>
-            <option value="annulee">❌ ملغاة (Annulée)</option>
+            <option value="annulee">❌ ملغاة (تم إرجاع الستوك)</option>
+            <option value="retour">↩️ روتور (تم إرجاع الستوك)</option>
           </select>
 
           {/* Period Filter */}
@@ -567,16 +597,16 @@ export default function OrdersTab({ orders, products = [], settings, onPlaceOrde
             </div>
           )}
 
-          {/* Reset button if not at default (nouvelle & all) */}
-          {(statusFilter !== 'nouvelle' || dateFilter !== 'all' || customStartDate || customEndDate) && (
+          {/* Reset button if not at default (all & all) */}
+          {(statusFilter !== 'all' || dateFilter !== 'all' || customStartDate || customEndDate) && (
             <button
               onClick={() => {
-                setStatusFilter('nouvelle');
+                setStatusFilter('all');
                 setDateFilter('all');
                 setCustomStartDate('');
                 setCustomEndDate('');
               }}
-              title="إعادة ضبط الفلتر إلى الافتراضي (جديدة - كل الأوقات)"
+              title="إعادة ضبط الفلتر إلى الافتراضي"
               style={{
                 background: '#FEE2E2',
                 color: '#DC2626',
@@ -596,12 +626,12 @@ export default function OrdersTab({ orders, products = [], settings, onPlaceOrde
             </button>
           )}
 
-          {/* Excel Export Button: Only visible when statusFilter is 'confirmee' */}
+          {/* Excel Export Button */}
           {statusFilter === 'confirmee' && (
             <button
               type="button"
               onClick={exportConfirmedOrdersToExcel}
-              title="تصدير السلع المؤكدة في ملف Excel (المنتوج، الباركود، الكمية)"
+              title="تصدير السلع المؤكدة في ملف Excel (المنتوج، SKU، الكمية)"
               style={{
                 background: '#16A34A',
                 color: '#FFFFFF',
@@ -640,8 +670,8 @@ export default function OrdersTab({ orders, products = [], settings, onPlaceOrde
                 <th>Mode Livraison</th>
                 <th>Produit & Taille</th>
                 <th>Montant</th>
-                <th>تغيير الحالة (Statut)</th>
-                <th style={{ textAlign: 'center', whiteSpace: 'nowrap' }}>الإجراء (Action)</th>
+                <th>الحالة (للمراقبة فقط)</th>
+                <th style={{ textAlign: 'center', whiteSpace: 'nowrap' }}>مزامنة CodPilot</th>
               </tr>
             </thead>
             <tbody>
@@ -649,12 +679,18 @@ export default function OrdersTab({ orders, products = [], settings, onPlaceOrde
                 <tr>
                   <td colSpan="9" style={{ textAlign: 'center', padding: '40px', color: 'var(--text-muted)' }}>
                     {displayOrders.length === 0 
-                      ? 'لا توجد طلبيات جديدة بانتظار المعالجة.' 
+                      ? 'لا توجد طلبيات مسجلة بعد.' 
                       : 'لا توجد طلبيات تطابق معايير الفلترة المحددة.'}
                   </td>
                 </tr>
               ) : (
-                filteredDisplayOrders.map(order => (
+                filteredDisplayOrders.map(order => {
+                  const cpMeta = (Array.isArray(order.items) && order.items[0]?._cp) ? order.items[0]._cp : {};
+                  const isSentCp = Boolean(cpMeta.sent);
+                  const cpError = cpMeta.error || '';
+                  const isResendingThis = resendingOrderId === order.id;
+
+                  return (
                   <tr 
                     key={order.id} 
                     style={{ background: (() => {
@@ -729,167 +765,97 @@ export default function OrdersTab({ orders, products = [], settings, onPlaceOrde
                       </span>
                     </td>
                     <td>
-                      <div style={{ maxWidth: 180, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontWeight: 600 }}>
+                      <div style={{ maxWidth: 190, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontWeight: 600 }}>
                         {order.product}
                       </div>
-                      <span style={{ fontSize: '0.75rem', background: 'var(--rose-light)', color: 'var(--burgundy)', padding: '2px 8px', borderRadius: 4, fontWeight: 700 }}>
-                        Taille : {order.size}
-                      </span>
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px', marginTop: '3px' }}>
+                        <span style={{ fontSize: '0.72rem', background: '#F1F5F9', color: '#334155', padding: '2px 7px', borderRadius: 4, fontWeight: 700 }}>
+                          اللون : {order.color || (Array.isArray(order.items) && order.items[0]?.color) || 'غير محدد'}
+                        </span>
+                        <span style={{ fontSize: '0.72rem', background: 'var(--rose-light)', color: 'var(--burgundy)', padding: '2px 7px', borderRadius: 4, fontWeight: 700 }}>
+                          Taille : {order.size || (Array.isArray(order.items) && order.items[0]?.size) || 'Standard'}
+                        </span>
+                      </div>
                     </td>
                     <td style={{ fontWeight: 800, color: 'var(--burgundy)', fontSize: '0.95rem', direction: 'ltr' }}>
                       {formatPrice(order.price)} DA
                     </td>
                     <td>
-                      <select
-                        onClick={(e) => e.stopPropagation()}
-                        value={order.status}
-                        onChange={(e) => {
-                          const newStatus = e.target.value;
-                          const shouldArchive = (newStatus === 'livree');
-                          onUpdateStatus(order.id, newStatus, shouldArchive);
-                        }}
-                        className={`status-badge status-${order.status}`}
-                        style={{ border: 'none', cursor: 'pointer', fontFamily: 'var(--font-primary)', fontWeight: 800, padding: '6px 12px', outline: 'none' }}
-                      >
-                        <option value="nouvelle">🆕 جديدة (Nouvelle)</option>
-                        <option value="en_attente">⏳ قيد الانتظار (En attente)</option>
-                        <option value="ne_repond_pas_1">📵 لا يجيب 1 (Ne répond pas 1)</option>
-                        <option value="ne_repond_pas_2">📵 لا يجيب 2 (Ne répond pas 2)</option>
-                        <option value="confirmee">📞 مؤكدة (Confirmée)</option>
-                        <option value="livree">🚚 تم التوصيل / مستلمة (Livrée)</option>
-                        <option value="annulee">❌ ملغاة (Annulée)</option>
-                      </select>
-                    </td>
-                    <td style={{ textAlign: 'center' }}>
-                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px' }}>
-                        {order.status === 'nouvelle' && (
-                          <span style={{ color: '#888', fontSize: '0.8rem', fontWeight: 600, whiteSpace: 'nowrap' }}>👈 حدد الحالة</span>
-                        )}
-
-                        {order.status === 'en_attente' && (
-                          <span style={{ color: '#B45309', background: '#FEF3C7', border: '1px solid #FDE68A', padding: '4px 10px', borderRadius: '6px', fontSize: '0.78rem', fontWeight: 800, whiteSpace: 'nowrap' }}>
-                            ⏳ في الانتظار
-                          </span>
-                        )}
-
-                        {order.status === 'ne_repond_pas_1' && (
-                          <span style={{ color: '#7E22CE', background: '#F3E8FF', border: '1px solid #E9D5FF', padding: '4px 10px', borderRadius: '6px', fontSize: '0.78rem', fontWeight: 800, whiteSpace: 'nowrap' }}>
-                            📞 محاولة ثانية لاحقاً
-                          </span>
-                        )}
-
-                        {order.status === 'ne_repond_pas_2' && (
-                          <span style={{ color: '#BE185D', background: '#FCE7F3', border: '1px solid #FBCFE8', padding: '4px 10px', borderRadius: '6px', fontSize: '0.78rem', fontWeight: 800, whiteSpace: 'nowrap' }}>
-                            ⚠️ لا يجيب (المحاولة 2)
-                          </span>
-                        )}
-
-                        {order.status === 'confirmee' && (
-                          order.archived ? (
-                            <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                              <span style={{ color: '#166534', background: '#DCFCE7', border: '1px solid #BBF7D0', padding: '4px 10px', borderRadius: '6px', fontSize: '0.78rem', fontWeight: 800, whiteSpace: 'nowrap' }}>
-                                ✅ مؤكدة
-                              </span>
-                              {order.shippingLabelUrl ? (
-                                <a 
-                                  onClick={(e) => e.stopPropagation()} 
-                                  href={order.shippingLabelUrl} 
-                                  target="_blank" 
-                                  rel="noopener noreferrer"
-                                  style={{ background: '#1E293B', color: 'white', padding: '4px 8px', borderRadius: '6px', fontSize: '0.75rem', fontWeight: 700, textDecoration: 'none' }}
-                                >
-                                  📄 البوليصة
-                                </a>
-                              ) : (
-                                <button
-                                  onClick={(e) => { e.stopPropagation(); onUpdateStatus(order.id, 'confirmee', true); }}
-                                  style={{
-                                    background: '#D97706',
-                                    color: 'white',
-                                    border: 'none',
-                                    padding: '4px 10px',
-                                    borderRadius: '6px',
-                                    fontWeight: 700,
-                                    fontSize: '0.75rem',
-                                    cursor: 'pointer',
-                                    display: 'inline-flex',
-                                    alignItems: 'center',
-                                    gap: '4px'
-                                  }}
-                                  title="إنشاء بوليصة الشحن لدى شركة التوصيل"
-                                >
-                                  📦 إنشاء الطرد
-                                </button>
-                              )}
-                            </div>
-                          ) : (
-                            <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                              <button
-                                onClick={(e) => { e.stopPropagation(); handleConfirmAction(order); }}
-                                style={{
-                                  background: '#1F8A55',
-                                  color: 'white',
-                                  border: 'none',
-                                  padding: '8px 16px',
-                                  borderRadius: '8px',
-                                  fontWeight: 800,
-                                  fontSize: '0.85rem',
-                                  cursor: 'pointer',
-                                  display: 'inline-flex',
-                                  alignItems: 'center',
-                                  gap: '6px',
-                                  boxShadow: '0 2px 6px rgba(31,138,85,0.25)'
-                                }}
-                              >
-                                <CheckCircle2 size={16} />
-                                <span>تأكيد النهائي</span>
-                              </button>
-                              {order.shippingLabelUrl && (
-                                <a 
-                                  onClick={(e) => e.stopPropagation()} 
-                                  href={order.shippingLabelUrl} 
-                                  target="_blank" 
-                                  rel="noopener noreferrer"
-                                  style={{ background: '#1E293B', color: 'white', padding: '6px 10px', borderRadius: '6px', fontSize: '0.75rem', fontWeight: 700, textDecoration: 'none' }}
-                                >
-                                  📄 البوليصة
-                                </a>
-                              )}
-                            </div>
-                          )
-                        )}
-
-                        {order.status === 'annulee' && (
-                          <button
-                            onClick={(e) => { e.stopPropagation(); handleConfirmAction(order); }}
-                            style={{
-                              background: '#DC2626',
-                              color: 'white',
-                              border: 'none',
-                              padding: '8px 16px',
-                              borderRadius: '8px',
-                              fontWeight: 800,
-                              fontSize: '0.85rem',
-                              cursor: 'pointer',
-                              display: 'inline-flex',
-                              alignItems: 'center',
-                              gap: '6px'
-                            }}
-                          >
-                            <CheckCircle2 size={16} />
-                            <span>تأكيد الإلغاء</span>
-                          </button>
-                        )}
-
-                        {order.status === 'livree' && (
-                          <span style={{ color: '#00695C', background: '#E0F2F1', padding: '4px 10px', borderRadius: '6px', fontSize: '0.78rem', fontWeight: 800, whiteSpace: 'nowrap' }}>
-                            ✅ مستلمة
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', alignItems: 'flex-start' }}>
+                        <span
+                          className={`status-badge status-${order.status}`}
+                          style={{ padding: '5px 10px', borderRadius: '8px', fontWeight: 800, fontSize: '0.78rem', whiteSpace: 'nowrap' }}
+                        >
+                          {order.status === 'nouvelle' && '🆕 جديدة (في CodPilot)'}
+                          {order.status === 'en_attente' && '⏳ قيد الانتظار'}
+                          {order.status === 'ne_repond_pas_1' && '📵 لا يجيب 1'}
+                          {order.status === 'ne_repond_pas_2' && '📵 لا يجيب 2'}
+                          {order.status === 'confirmee' && '📞 مؤكدة'}
+                          {order.status === 'expediee' && '🚚 مشحونة'}
+                          {order.status === 'livree' && '✅ مستلمة'}
+                          {order.status === 'annulee' && '❌ ملغاة'}
+                          {order.status === 'retour' && '↩️ روتور'}
+                        </span>
+                        {(order.status === 'annulee' || order.status === 'retour') && cpMeta.stockRestored && (
+                          <span style={{ fontSize: '0.7rem', color: '#047857', background: '#ECFDF5', border: '1px solid #A7F3D0', padding: '1px 6px', borderRadius: '6px', fontWeight: 800, whiteSpace: 'nowrap' }}>
+                            📦 تم استرجاع الستوك
                           </span>
                         )}
                       </div>
                     </td>
+                    <td style={{ textAlign: 'center' }} onClick={(e) => e.stopPropagation()}>
+                      {isSentCp ? (
+                        <div style={{ display: 'inline-flex', flexDirection: 'column', alignItems: 'center', gap: '3px' }}>
+                          <span style={{ color: '#065F46', background: '#ECFDF5', border: '1px solid #A7F3D0', padding: '4px 10px', borderRadius: '8px', fontSize: '0.76rem', fontWeight: 800, whiteSpace: 'nowrap' }}>
+                            ✅ وصلت لـ CodPilot
+                          </span>
+                          {(cpMeta.codpilotTracking || order.trackingNumber) && (
+                            <span style={{ fontSize: '0.7rem', color: '#4338CA', fontWeight: 800, fontFamily: 'monospace', direction: 'ltr' }}>
+                              #{cpMeta.codpilotTracking || order.trackingNumber}
+                            </span>
+                          )}
+                        </div>
+                      ) : (order.archived || ['livree', 'annulee', 'retour'].includes(order.status)) ? (
+                        <span style={{ color: '#64748B', background: '#F1F5F9', border: '1px solid #E2E8F0', padding: '4px 10px', borderRadius: '8px', fontSize: '0.75rem', fontWeight: 700, whiteSpace: 'nowrap' }}>
+                          طلبية سابقة
+                        </span>
+                      ) : (
+                        <div style={{ display: 'inline-flex', flexDirection: 'column', alignItems: 'center', gap: '4px' }}>
+                          <button
+                            type="button"
+                            disabled={isResendingThis}
+                            onClick={() => handleResendOrderToCodPilot(order)}
+                            title={cpError || 'إرسال / إعادة إرسال إلى CodPilot'}
+                            style={{
+                              background: cpError ? '#D97706' : '#4F46E5',
+                              color: 'white',
+                              border: 'none',
+                              padding: '6px 12px',
+                              borderRadius: '8px',
+                              fontWeight: 800,
+                              fontSize: '0.76rem',
+                              cursor: isResendingThis ? 'wait' : 'pointer',
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '4px',
+                              whiteSpace: 'nowrap',
+                              opacity: isResendingThis ? 0.7 : 1
+                            }}
+                          >
+                            <RefreshCw size={12} style={{ animation: isResendingThis ? 'spin 0.8s linear infinite' : 'none' }} />
+                            <span>{isResendingThis ? 'جاري الإرسال...' : (cpError ? '⚠️ أعد الإرسال' : 'إرسال لـ CodPilot')}</span>
+                          </button>
+                          {cpError && (
+                            <span style={{ fontSize: '0.68rem', color: '#B45309', maxWidth: '140px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={cpError}>
+                              {cpError}
+                            </span>
+                          )}
+                        </div>
+                      )}
+                    </td>
                   </tr>
-                ))
+                  );
+                })
               )}
             </tbody>
           </table>
@@ -1151,6 +1117,7 @@ export default function OrdersTab({ orders, products = [], settings, onPlaceOrde
                   {selectedOrderDetails.status === 'ne_repond_pas_2' && '📵 لا يجيب 2'}
                   {selectedOrderDetails.status === 'confirmee' && '📞 مؤكدة'}
                   {selectedOrderDetails.status === 'annulee' && '❌ ملغاة'}
+                  {selectedOrderDetails.status === 'retour' && '↩️ روتور'}
                   {selectedOrderDetails.status === 'expediee' && '🚚 تم الشحن'}
                   {selectedOrderDetails.status === 'livree' && '✅ تم التوصيل'}
                 </span>
@@ -1239,7 +1206,7 @@ export default function OrdersTab({ orders, products = [], settings, onPlaceOrde
                       <strong style={{ fontSize: '0.92rem', color: '#1E293B' }}>{exchangeDetails?.oldProductTitle || 'غير محدد'}</strong>
                     </div>
                     <div>
-                      <span style={{ fontSize: '0.78rem', color: '#881337', display: 'block', fontWeight: 700 }}>باركود السلعة القديمة (Code Barres):</span>
+                      <span style={{ fontSize: '0.78rem', color: '#881337', display: 'block', fontWeight: 700 }}>SKU السلعة القديمة:</span>
                       <code style={{ fontSize: '0.88rem', color: '#BE123C', fontWeight: 800, background: '#FFE4E6', padding: '2px 8px', borderRadius: '6px' }}>
                         {exchangeDetails?.oldProductBarcode || 'غير مسجل'}
                       </code>
@@ -1320,6 +1287,7 @@ export default function OrdersTab({ orders, products = [], settings, onPlaceOrde
                         <strong style={{ fontSize: '0.9rem', color: '#1E293B', display: 'block' }}>{item.product}</strong>
                         <span style={{ fontSize: '0.78rem', color: '#64748B' }}>
                           اللون: <strong>{item.color || 'Standard'}</strong> | المقاس: <strong>{item.size || 'Standard'}</strong>
+                          {(item.sku || item.barcode) ? ` | SKU: ${item.sku || item.barcode}` : ''}
                         </span>
                       </div>
                       <div style={{ textAlign: 'left' }}>
@@ -1359,7 +1327,30 @@ export default function OrdersTab({ orders, products = [], settings, onPlaceOrde
             </div>
 
             {/* Action Buttons */}
-            <div style={{ display: 'flex', gap: '12px', justifyContent: 'flex-start' }}>
+            <div style={{ display: 'flex', gap: '12px', justifyContent: 'flex-start', flexWrap: 'wrap' }}>
+              {onResendCodPilot && (
+                <button
+                  type="button"
+                  disabled={resendingOrderId === selectedOrderDetails.id}
+                  onClick={() => handleResendOrderToCodPilot(selectedOrderDetails)}
+                  style={{
+                    padding: '12px 18px',
+                    background: '#4F46E5',
+                    color: 'white',
+                    border: 'none',
+                    borderRadius: '12px',
+                    fontWeight: 800,
+                    fontSize: '0.9rem',
+                    cursor: 'pointer',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '8px'
+                  }}
+                >
+                  <RefreshCw size={16} />
+                  <span>{resendingOrderId === selectedOrderDetails.id ? 'جاري الإرسال...' : '🔄 إرسال / إعادة الإرسال لـ CodPilot'}</span>
+                </button>
+              )}
               <button
                 onClick={() => {
                   setPrintingOrder(selectedOrderDetails);

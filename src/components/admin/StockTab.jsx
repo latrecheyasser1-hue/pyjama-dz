@@ -1,8 +1,10 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
-import { Plus, Trash2, Edit2, Upload, Check, X, Layers, PlusCircle, MinusCircle, Printer, Image as ImageIcon, Barcode as BarcodeIcon, Pipette, Tag, Eye, EyeOff } from 'lucide-react';
+import * as XLSX from 'xlsx';
+import { Plus, Trash2, Edit2, Upload, Check, X, Layers, PlusCircle, MinusCircle, Printer, Image as ImageIcon, Barcode as BarcodeIcon, Pipette, Tag, Eye, EyeOff, Download } from 'lucide-react';
 import ConfirmModal from './ConfirmModal';
 import { showToast } from '../../utils/toast';
 import { formatPrice } from '../../utils/formatUtils';
+import { buildCodPilotVariantSku, extractExportableColorVariants } from '../../utils/codpilotSku';
 import { supabase } from '../../lib/supabaseClient';
 import { uploadImageToR2 } from '../../services/imageService';
 
@@ -18,7 +20,7 @@ export const isProductHiddenFromStore = (product) => {
       if (meta.isHidden === false || meta.hidden === false || meta.isActiveOnWebsite === true) {
         return false;
       }
-    } catch (e) {}
+    } catch (e) { }
   }
   // 2. Direct boolean properties fallback
   if (product.isHidden === true || product.is_hidden === true) return true;
@@ -58,7 +60,7 @@ const getParsedColorVariants = (prod) => {
 
 const findCategoryMatch = (prodCategory, categoriesList) => {
   if (!prodCategory || !Array.isArray(categoriesList)) return null;
-  
+
   // Extract base category if it has a prefix (e.g. gros__satin, boutique__satin)
   let baseCat = prodCategory || '';
   if (baseCat.includes('__')) {
@@ -122,7 +124,7 @@ const findCategoryMatch = (prodCategory, categoriesList) => {
 const getProductCategoryGroupId = (prodCategory, categoriesList) => {
   const match = findCategoryMatch(prodCategory, categoriesList);
   if (match) return match.id;
-  
+
   let baseCat = prodCategory || '';
   if (baseCat.includes('__')) {
     baseCat = baseCat.split('__')[1] || '';
@@ -187,7 +189,7 @@ export default function StockTab({ products, onAddProduct, onUpdateProduct, onDe
   const [bulkPrice5, setBulkPrice5] = useState('');
   const [linkedProductIds, setLinkedProductIds] = useState([]);
   const [crossSellSearch, setCrossSellSearch] = useState('');
-  
+
   // Matrix State: Array of { color: string, selectedSizes: { "M": 10, "L": 15 } }
   const [colorVariants, setColorVariants] = useState([
     { color: '', image: '', selectedSizes: {} }
@@ -276,7 +278,7 @@ export default function StockTab({ products, onAddProduct, onUpdateProduct, onDe
           setSizeSystem('standard');
           setIsFormOpen(true);
 
-          showToast(`📋 باركود جديد: ${scannedBarcode}. تم فتح استمارة الإضافة في مخزن التوصيل.`, 'info');
+          showToast(`📋 كود SKU جديد: ${scannedBarcode}. تم فتح استمارة الإضافة في مخزن التوصيل.`, 'info');
         }
       }
     };
@@ -323,7 +325,7 @@ export default function StockTab({ products, onAddProduct, onUpdateProduct, onDe
         .from('products')
         .update({ description: updatedDescription })
         .eq('id', p.id);
-    } catch(e) {
+    } catch (e) {
       console.error('Error saving product visibility:', e);
     }
 
@@ -342,7 +344,7 @@ export default function StockTab({ products, onAddProduct, onUpdateProduct, onDe
     setCrossSellSearch('');
     setSupplierName(suppliers[0]?.name || '');
     setImages([]);
-    setBarcode(String(100000000000 + Math.floor(Math.random() * 900000000000)));
+    setBarcode('');
     setDescription('');
     setMinQtyGros(12);
     setMinQtySuperGros(60);
@@ -366,7 +368,7 @@ export default function StockTab({ products, onAddProduct, onUpdateProduct, onDe
     try {
       setEditingId(p.id);
       setTitle(p.title || '');
-      
+
       let cleanCategory = p.category || '';
       if (cleanCategory && (cleanCategory.startsWith('gros__') || cleanCategory.startsWith('super_gros__') || cleanCategory.startsWith('boutique__'))) {
         cleanCategory = cleanCategory.split('__')[1] || '';
@@ -377,7 +379,7 @@ export default function StockTab({ products, onAddProduct, onUpdateProduct, onDe
       setOldPrice((p.oldPrice !== undefined && p.oldPrice !== null && p.oldPrice !== '') ? p.oldPrice : '');
       setSupplierName(p.supplier || suppliers[0]?.name || '');
       setImages(p.images && p.images.length > 0 ? p.images : (p.image ? [p.image] : []));
-      setBarcode(p.barcode || String(100000000000 + Math.floor(Math.random() * 900000000000)));
+      setBarcode(p.sku || p.barcode || '');
       setDescription(p.description || '');
 
       let fallbackSizesObj = {};
@@ -411,7 +413,7 @@ export default function StockTab({ products, onAddProduct, onUpdateProduct, onDe
             ? Boolean(meta.hidden)
             : (meta.isActiveOnWebsite !== undefined ? !meta.isActiveOnWebsite : Boolean(p.isHidden || p.is_hidden)));
         setIsActiveOnWebsite(!isHidden);
-      } catch(e) {
+      } catch (e) {
         setMinQtyGros(12);
         setMinQtySuperGros(60);
         setSerieConfig({});
@@ -552,7 +554,7 @@ export default function StockTab({ products, onAddProduct, onUpdateProduct, onDe
             setImages(prev => prev.map(item => item === compressedBase64 ? finalUrl : item));
             handleColorImageChange(index, finalUrl);
           }
-        }).catch(() => {});
+        }).catch(() => { });
       };
       img.src = reader.result;
     };
@@ -600,12 +602,12 @@ export default function StockTab({ products, onAddProduct, onUpdateProduct, onDe
     const min = Math.min(Number(minPointure), Number(maxPointure)) || 36;
     const max = Math.max(Number(minPointure), Number(maxPointure)) || 42;
     if (min > max) return;
-    
+
     setColorVariants(prev => prev.map(variant => {
       const updatedSizes = { ...variant.selectedSizes };
       for (let i = min; i <= max; i++) {
         if (updatedSizes[String(i)] === undefined) {
-           updatedSizes[String(i)] = 10;
+          updatedSizes[String(i)] = 10;
         }
       }
       return { ...variant, selectedSizes: updatedSizes };
@@ -671,7 +673,7 @@ export default function StockTab({ products, onAddProduct, onUpdateProduct, onDe
       try {
         const res = await fetch('/api/notify-restock', {
           method: 'POST',
-          headers: { 
+          headers: {
             'Content-Type': 'application/json',
             'x-admin-token': sessionStorage.getItem('admin_token') || import.meta.env.VITE_ADMIN_PARCEL_SECRET || 'pyjama_dz_sec_99a8b7c6d5e4f3'
           },
@@ -730,20 +732,20 @@ export default function StockTab({ products, onAddProduct, onUpdateProduct, onDe
       return;
     }
 
-    // 4. Validation: Code-barres (Obligatoire)
+    // 4. Validation: SKU (Obligatoire)
     const cleanBarcode = (barcode || '').trim();
     if (!cleanBarcode) {
-      showToast("⚠️ الرجاء إدخال أو مسح باركود المنتج (Code-barres obligatoire)", 'warning');
+      showToast("⚠️ الرجاء إدخال كود الـ SKU الخاص بالمنتج (SKU obligatoire)", 'warning');
       return;
     }
 
-    // Vérifier l'unicité du code-barres parmi les autres produits
-    const duplicateProduct = (products || []).find(p => 
-      p.barcode && String(p.barcode).trim() === cleanBarcode && 
+    // Vérifier l'unicité du SKU parmi les autres produits
+    const duplicateProduct = (products || []).find(p =>
+      (p.sku || p.barcode) && String(p.sku || p.barcode).trim() === cleanBarcode &&
       String(p.id) !== String(editingId || '')
     );
     if (duplicateProduct) {
-      showToast(`⚠️ هذا الباركود (${cleanBarcode}) مستخدم مسبقاً في منتج: "${duplicateProduct.title}"`, 'warning');
+      showToast(`⚠️ هذا الـ SKU (${cleanBarcode}) مستخدم مسبقاً في منتج: "${duplicateProduct.title}"`, 'warning');
       return;
     }
 
@@ -831,7 +833,7 @@ export default function StockTab({ products, onAddProduct, onUpdateProduct, onDe
       try {
         const parts = (editingId ? products.find(p => p.id === editingId)?.description : '')?.split('|||');
         return parts && parts[1] ? JSON.parse(parts[1]) : {};
-      } catch(e) { return {}; }
+      } catch (e) { return {}; }
     })();
 
     const serializedDescription = (description || '') + '|||' + JSON.stringify({
@@ -848,7 +850,7 @@ export default function StockTab({ products, onAddProduct, onUpdateProduct, onDe
     const nowIso = new Date().toISOString();
     const productData = {
       id: editingId || Date.now(),
-      created_at: editingId 
+      created_at: editingId
         ? (products.find(p => p.id === editingId)?.created_at || nowIso)
         : nowIso,
       updated_at: nowIso,
@@ -961,6 +963,122 @@ export default function StockTab({ products, onAddProduct, onUpdateProduct, onDe
   // Selected supplier phone
   const selectedSupplierObj = suppliers.find(s => s.name === supplierName);
 
+  const handleExportCodPilotExcel = () => {
+    const seenSkus = new Set();
+    let skippedNoSku = 0;
+    let exportedProducts = 0;
+    let exportedVariants = 0;
+    const rows = [
+      ['name', 'sku', 'description', 'min_price', 'min_stock', 'page_url', 'parent_sku', 'variant_name']
+    ];
+
+    filteredProductsByMode.forEach(p => {
+      const skuVal = String(p.sku || p.barcode || '').trim();
+      if (!skuVal || seenSkus.has(skuVal.toLowerCase())) {
+        if (!skuVal) skippedNoSku++;
+        return;
+      }
+      seenSkus.add(skuVal.toLowerCase());
+      exportedProducts++;
+
+      const cleanName = String(p.title || '').replace(/\r?\n/g, ' ').trim();
+      const cleanDesc = String(p.description || '')
+        .split('|||')[0]
+        .replace(/\r?\n/g, ' ')
+        .trim() || cleanName;
+      const minPrice = Math.max(0, Math.round(Number(p.price || 0)));
+
+      const variantsList = extractExportableColorVariants(p);
+
+      if (variantsList.length > 0) {
+        // Parent row (matches CodPilot Exemple template: T-Shirt -> TSHIRT)
+        rows.push([
+          cleanName,
+          skuVal,
+          cleanDesc,
+          undefined,
+          undefined,
+          'https://www.pyjama-dz.net',
+          undefined,
+          undefined
+        ]);
+
+        // Variant child rows (each Color / Size gets a deterministic unique SKU linked via parent_sku)
+        variantsList.forEach(v => {
+          const baseVariantSku = buildCodPilotVariantSku(skuVal, v.color, v.size);
+          let uniqueVariantSku = baseVariantSku;
+          let dupIdx = 2;
+          while (seenSkus.has(uniqueVariantSku.toLowerCase())) {
+            uniqueVariantSku = `${baseVariantSku}-${dupIdx++}`;
+          }
+          seenSkus.add(uniqueVariantSku.toLowerCase());
+          exportedVariants++;
+
+          rows.push([
+            undefined,
+            uniqueVariantSku,
+            undefined,
+            minPrice,
+            Math.max(0, Number(v.qty) || 0),
+            undefined,
+            skuVal,
+            v.variantName
+          ]);
+        });
+      } else {
+        const totalStock = Math.max(0, Number(p.stock || 0));
+        rows.push([
+          cleanName,
+          skuVal,
+          cleanDesc,
+          minPrice,
+          totalStock,
+          'https://www.pyjama-dz.net',
+          undefined,
+          undefined
+        ]);
+      }
+    });
+
+    if (exportedProducts === 0) {
+      showToast('⚠️ لا توجد منتجات تحتوي على كود SKU للتصدير! أضف SKU للمنتجات أولاً.', 'warning');
+      return;
+    }
+
+    const worksheet = XLSX.utils.aoa_to_sheet(rows);
+    // Force SKU (col 1) and parent_sku (col 6) cells to strict text strings (prevents scientific notation like 9.26823E+12)
+    for (let r = 1; r < rows.length; r++) {
+      [1, 6].forEach(c => {
+        const cellRef = XLSX.utils.encode_cell({ r, c });
+        if (worksheet[cellRef] && worksheet[cellRef].v !== undefined && worksheet[cellRef].v !== '') {
+          worksheet[cellRef].t = 's';
+          worksheet[cellRef].z = '@';
+        }
+      });
+    }
+    worksheet['!cols'] = [
+      { wch: 34 },
+      { wch: 32 },
+      { wch: 42 },
+      { wch: 12 },
+      { wch: 12 },
+      { wch: 28 },
+      { wch: 20 },
+      { wch: 24 }
+    ];
+
+    const workbook = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(workbook, worksheet, 'Products');
+
+    const dateStr = new Date().toISOString().slice(0, 10);
+    XLSX.writeFile(workbook, `codpilot_products_${dateStr}.xlsx`);
+
+    showToast(
+      `✅ تم تحميل Excel (.xlsx) لـ ${exportedProducts} منتج (${exportedVariants} لون/مقاس) متطابق مع CodPilot!${skippedNoSku > 0 ? ` (تم تخطي ${skippedNoSku} بدون SKU)` : ''}`,
+      'success'
+    );
+  };
+
   const getStockModeTitle = () => {
     switch (stockMode) {
       case 'boutique': return '🏪 مخزن المحل (Stock Boutique)';
@@ -974,31 +1092,43 @@ export default function StockTab({ products, onAddProduct, onUpdateProduct, onDe
 
   return (
     <>
-    <div className="animate-fade-up">
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 24 }}>
-        <div>
-          <h2 style={{ fontSize: '1.5rem', fontWeight: 800, color: 'var(--burgundy-dark)' }}>
-            {getStockModeTitle()}
-          </h2>
-          <p style={{ color: 'var(--text-muted)', fontSize: '0.9rem' }}>
-            Ajoutez vos pyjamas avec prix d'achat/vente, photos, et gérez les quantités exactes par couleur et taille.
-          </p>
+      <div className="animate-fade-up">
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 24 }}>
+          <div>
+            <h2 style={{ fontSize: '1.5rem', fontWeight: 800, color: 'var(--burgundy-dark)' }}>
+              {getStockModeTitle()}
+            </h2>
+            <p style={{ color: 'var(--text-muted)', fontSize: '0.9rem' }}>
+              Ajoutez vos pyjamas avec prix d'achat/vente, photos, et gérez les quantités exactes par couleur et taille.
+            </p>
+          </div>
+          <div style={{ display: 'flex', gap: '12px', alignItems: 'center', flexWrap: 'wrap' }}>
+            <input
+              type="text"
+              placeholder="بحث عن منتج أو SKU..."
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              className="form-input"
+              style={{ width: '230px' }}
+            />
+            {stockMode === 'livraison' && (
+              <button
+                type="button"
+                onClick={handleExportCodPilotExcel}
+                className="btn btn-secondary"
+                style={{ background: '#ECFDF5', color: '#047857', border: '1.5px solid #A7F3D0', fontWeight: 800 }}
+                title="تحميل كل المنتجات بأسمائها و SKU في ملف Excel (.xlsx) جاهز للرفع في CodPilot"
+              >
+                <Download size={17} />
+                <span>📤 تصدير لـ CodPilot (Excel)</span>
+              </button>
+            )}
+            <button onClick={handleOpenNew} className="btn btn-primary">
+              <Plus size={18} />
+              <span>إضافة منتج جديد (Ajouter un Pyjama)</span>
+            </button>
+          </div>
         </div>
-        <div style={{ display: 'flex', gap: '12px', alignItems: 'center' }}>
-          <input 
-            type="text" 
-            placeholder="بحث عن منتج... (Rechercher)" 
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            className="form-input"
-            style={{ width: '250px' }}
-          />
-          <button onClick={handleOpenNew} className="btn btn-primary">
-            <Plus size={18} />
-            <span>إضافة منتج جديد (Ajouter un Pyjama)</span>
-          </button>
-        </div>
-      </div>
       </div>
 
       {/* Form Modal */}
@@ -1012,8 +1142,8 @@ export default function StockTab({ products, onAddProduct, onUpdateProduct, onDe
               <button onClick={() => setIsFormOpen(false)} style={{ background: 'none', border: 'none', fontSize: '1.5rem', cursor: 'pointer' }}>&times;</button>
             </div>
 
-            <form 
-              onSubmit={handleSubmit} 
+            <form
+              onSubmit={handleSubmit}
               onKeyDown={(e) => {
                 if (e.key === 'Enter' && e.target.tagName !== 'TEXTAREA') {
                   e.preventDefault();
@@ -1069,15 +1199,15 @@ export default function StockTab({ products, onAddProduct, onUpdateProduct, onDe
                 )}
 
                 {stockMode === 'livraison' && (
-                  <div className="form-group" style={{ 
-                    gridColumn: '1 / -1', 
-                    display: 'flex', 
-                    alignItems: 'center', 
+                  <div className="form-group" style={{
+                    gridColumn: '1 / -1',
+                    display: 'flex',
+                    alignItems: 'center',
                     justifyContent: 'space-between',
-                    background: isActiveOnWebsite ? '#F0FDF4' : '#FEF2F2', 
-                    padding: '14px 18px', 
-                    borderRadius: '10px', 
-                    border: isActiveOnWebsite ? '1.5px solid #86EFAC' : '1.5px solid #FCA5A5', 
+                    background: isActiveOnWebsite ? '#F0FDF4' : '#FEF2F2',
+                    padding: '14px 18px',
+                    borderRadius: '10px',
+                    border: isActiveOnWebsite ? '1.5px solid #86EFAC' : '1.5px solid #FCA5A5',
                     marginBottom: '8px',
                     transition: 'all 0.2s ease'
                   }}>
@@ -1092,10 +1222,10 @@ export default function StockTab({ products, onAddProduct, onUpdateProduct, onDe
                         </span>
                       </div>
                     </div>
-                    <input 
-                      type="checkbox" 
-                      id="isActiveOnWebsite" 
-                      checked={isActiveOnWebsite} 
+                    <input
+                      type="checkbox"
+                      id="isActiveOnWebsite"
+                      checked={isActiveOnWebsite}
                       onChange={(e) => setIsActiveOnWebsite(e.target.checked)}
                       style={{ width: '22px', height: '22px', cursor: 'pointer', accentColor: '#16A34A' }}
                     />
@@ -1178,16 +1308,16 @@ export default function StockTab({ products, onAddProduct, onUpdateProduct, onDe
                           );
                         })}
                       </div>
-                      
+
                       {Object.keys(serieConfig).length > 0 && (
                         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(100px, 1fr))', gap: '10px', background: '#FFF', padding: '10px', borderRadius: '8px', border: '1px solid #E2E8F0' }}>
                           {Object.entries(serieConfig).map(([sz, qty]) => (
                             <div key={sz}>
                               <label style={{ fontSize: '0.75rem', fontWeight: 700 }}>{sz} (الكمية):</label>
-                              <input 
-                                type="number" 
-                                min="1" 
-                                value={qty} 
+                              <input
+                                type="number"
+                                min="1"
+                                value={qty}
                                 onChange={(e) => {
                                   const val = Math.max(1, parseInt(e.target.value) || 1);
                                   setSerieConfig(prev => ({ ...prev, [sz]: val }));
@@ -1226,303 +1356,303 @@ export default function StockTab({ products, onAddProduct, onUpdateProduct, onDe
                 </div>
               </div>
 
-              {/* Barcode Generation */}
+              {/* SKU Field (stored seamlessly in barcode column for CodPilot compatibility) */}
               <div className="form-group" style={{ background: '#F0F9FF', padding: '16px', borderRadius: '12px', border: '1px solid #BAE6FD' }}>
-                <label className="form-label">باركود المنتج (Code-barres) *</label>
+                <label className="form-label">SKU المنتج (كود الربط مع CodPilot) *</label>
                 <div style={{ display: 'flex', gap: '12px', alignItems: 'center' }}>
-                  <input 
-                    type="text" 
-                    required 
-                    value={barcode} 
-                    onChange={(e) => setBarcode(e.target.value)} 
+                  <input
+                    type="text"
+                    required
+                    value={barcode}
+                    onChange={(e) => setBarcode(e.target.value)}
                     onKeyDown={(e) => {
                       if (e.key === 'Enter') {
                         e.preventDefault();
                         e.stopPropagation();
                       }
                     }}
-                    className="form-input" 
-                    placeholder="Scannez ou entrez le code-barres" 
-                    style={{ flex: 1, fontWeight: 'bold' }} 
+                    className="form-input"
+                    placeholder="مثال: PYJ-SAT-01 (نفس الـ SKU في CodPilot)"
+                    style={{ flex: 1, fontWeight: 'bold', direction: 'ltr', textAlign: 'left' }}
                   />
-                  <button type="button" onClick={generateBarcode} className="btn btn-secondary" style={{ flexShrink: 0 }}>
-                    <Layers size={16} /> Générer Aléatoire
+                  <button type="button" onClick={generateBarcode} className="btn btn-secondary" style={{ flexShrink: 0 }} title="توليد كود عشوائي">
+                    <Layers size={16} /> توليد تلقائي
                   </button>
                 </div>
               </div>
 
               {/* Multi-Color & Multi-Size Matrix */}
               {stockMode !== 'gros' ? (
-              <div style={{ border: '2px dashed var(--border-light)', padding: '16px', borderRadius: '12px', background: '#FAF8F5' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
-                  <h4 style={{ fontSize: '1rem', fontWeight: 800, color: 'var(--burgundy-dark)' }}>
-                    🎨 الألوان والمقاسات والكمية (Matrice Couleurs & Tailles)
-                  </h4>
-                  <button type="button" onClick={handleAddColor} className="btn btn-secondary" style={{ padding: '6px 12px', fontSize: '0.8rem' }}>
-                    <Plus size={14} /> إضافة لون آخر
-                  </button>
-                </div>
-
-                {/* NOUVEAU: Selecteur de type de tailles et generateur de pointures */}
-                <div style={{ background: '#F8FAFC', border: '1px solid #E2E8F0', padding: '14px', borderRadius: '10px', marginBottom: '14px', display: 'flex', flexWrap: 'wrap', gap: '14px', alignItems: 'center' }}>
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-                    <label style={{ fontSize: '0.8rem', fontWeight: 800, color: '#334155' }}>نوع المقاسات (Type de Tailles) :</label>
-                    <select
-                      value={sizeSystem}
-                      onChange={(e) => {
-                        const val = e.target.value;
-                        setSizeSystem(val);
-                        if (val === 'clothes') {
-                          setColorVariants(prev => prev.map(cv => ({ ...cv, selectedSizes: { "M": 5, "L": 5 } })));
-                        } else {
-                          setColorVariants(prev => prev.map(cv => ({ ...cv, selectedSizes: {} })));
-                        }
-                      }}
-                      style={{ padding: '8px 12px', borderRadius: '8px', border: '1px solid #CBD5E1', background: '#FFF', fontWeight: 700 }}
-                    >
-                      <option value="clothes">👚 ملابس (S, M, L...)</option>
-                      <option value="shoes">👟 مقاسات بالأرقام (Pointures / Chaussures)</option>
-                    </select>
+                <div style={{ border: '2px dashed var(--border-light)', padding: '16px', borderRadius: '12px', background: '#FAF8F5' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
+                    <h4 style={{ fontSize: '1rem', fontWeight: 800, color: 'var(--burgundy-dark)' }}>
+                      🎨 الألوان والمقاسات والكمية (Matrice Couleurs & Tailles)
+                    </h4>
+                    <button type="button" onClick={handleAddColor} className="btn btn-secondary" style={{ padding: '6px 12px', fontSize: '0.8rem' }}>
+                      <Plus size={14} /> إضافة لون آخر
+                    </button>
                   </div>
 
-                  {sizeSystem === 'shoes' && (
-                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px', alignItems: 'flex-end', borderLeft: '2px solid #E2E8F0', paddingLeft: '14px' }}>
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', width: '90px' }}>
-                        <label style={{ fontSize: '0.75rem', fontWeight: 700, color: '#475569' }}>أصغر مقاس :</label>
-                        <input
-                          type="number"
-                          min="1"
-                          value={minPointure}
-                          onChange={(e) => setMinPointure(e.target.value)}
-                          style={{ padding: '6px', borderRadius: '6px', border: '1px solid #CBD5E1', textAlign: 'center', fontWeight: 800 }}
-                        />
-                      </div>
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', width: '90px' }}>
-                        <label style={{ fontSize: '0.75rem', fontWeight: 700, color: '#475569' }}>أكبر مقاس :</label>
-                        <input
-                          type="number"
-                          min="1"
-                          value={maxPointure}
-                          onChange={(e) => setMaxPointure(e.target.value)}
-                          style={{ padding: '6px', borderRadius: '6px', border: '1px solid #CBD5E1', textAlign: 'center', fontWeight: 800 }}
-                        />
-                      </div>
-                      <button
-                        type="button"
-                        onClick={generatePointuresGlobally}
-                        className="btn btn-secondary"
-                        style={{ padding: '8px 14px', height: '38px', background: 'linear-gradient(135deg, #1E293B, #334155)', color: '#FFF', fontWeight: 800, border: 'none' }}
+                  {/* NOUVEAU: Selecteur de type de tailles et generateur de pointures */}
+                  <div style={{ background: '#F8FAFC', border: '1px solid #E2E8F0', padding: '14px', borderRadius: '10px', marginBottom: '14px', display: 'flex', flexWrap: 'wrap', gap: '14px', alignItems: 'center' }}>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                      <label style={{ fontSize: '0.8rem', fontWeight: 800, color: '#334155' }}>نوع المقاسات (Type de Tailles) :</label>
+                      <select
+                        value={sizeSystem}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setSizeSystem(val);
+                          if (val === 'clothes') {
+                            setColorVariants(prev => prev.map(cv => ({ ...cv, selectedSizes: { "M": 5, "L": 5 } })));
+                          } else {
+                            setColorVariants(prev => prev.map(cv => ({ ...cv, selectedSizes: {} })));
+                          }
+                        }}
+                        style={{ padding: '8px 12px', borderRadius: '8px', border: '1px solid #CBD5E1', background: '#FFF', fontWeight: 700 }}
                       >
-                        ⚡ توليد المقاسات (Générer)
-                      </button>
+                        <option value="clothes">👚 ملابس (S, M, L...)</option>
+                        <option value="shoes">👟 مقاسات بالأرقام (Pointures / Chaussures)</option>
+                      </select>
                     </div>
-                  )}
-                </div>
 
-                {colorVariants.map((variant, cIndex) => {
-                  const variantImg = variant.image || images[0] || '';
-                  return (
-                  <div key={cIndex} style={{ background: 'white', padding: '14px', borderRadius: '10px', marginBottom: '14px', border: '1px solid var(--border-light)' }}>
-                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '12px', alignItems: 'center', marginBottom: '12px', background: '#F8FAFC', padding: '10px', borderRadius: '8px', border: '1px solid #E2E8F0' }}>
-                      <span style={{ fontWeight: 800, color: 'var(--burgundy)' }}>#{cIndex + 1} اللون :</span>
-                      
-                      {/* Image Thumbnail & Selector for this variant */}
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                        {variantImg ? (
-                          <img src={variantImg} alt="variant" style={{ width: '44px', height: '44px', objectFit: 'cover', borderRadius: '8px', border: '2px solid var(--border-light)' }} />
-                        ) : (
-                          <div style={{ width: '44px', height: '44px', borderRadius: '8px', background: '#E2E8F0', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '0.65rem', color: '#64748B' }}>
-                            لا صورة
-                          </div>
-                        )}
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-                          {images.length > 0 && (
-                            <select
-                              value={variantImg}
-                              onChange={(e) => handleColorImageChange(cIndex, e.target.value)}
-                              style={{ fontSize: '0.75rem', padding: '2px 4px', borderRadius: '4px', border: '1px solid #CBD5E1', maxWidth: '110px' }}
-                            >
-                              <option value="">-- صورة اللون --</option>
-                              {images.map((imgUrl, iIdx) => (
-                                <option key={iIdx} value={imgUrl}>صورة #{iIdx + 1}</option>
-                              ))}
-                            </select>
-                          )}
-                          <label style={{ fontSize: '0.72rem', color: 'var(--burgundy)', fontWeight: 700, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '2px' }}>
-                            <Upload size={12} /> رفع صورة للون
-                            <input type="file" accept="image/*" style={{ display: 'none' }} onChange={(e) => handleVariantImageUpload(cIndex, e)} />
-                          </label>
+                    {sizeSystem === 'shoes' && (
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px', alignItems: 'flex-end', borderLeft: '2px solid #E2E8F0', paddingLeft: '14px' }}>
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', width: '90px' }}>
+                          <label style={{ fontSize: '0.75rem', fontWeight: 700, color: '#475569' }}>أصغر مقاس :</label>
+                          <input
+                            type="number"
+                            min="1"
+                            value={minPointure}
+                            onChange={(e) => setMinPointure(e.target.value)}
+                            style={{ padding: '6px', borderRadius: '6px', border: '1px solid #CBD5E1', textAlign: 'center', fontWeight: 800 }}
+                          />
                         </div>
-                      </div>
-
-                      {/* Color Square Box & Eyedropper Launcher */}
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                        <button
-                          type="button"
-                          onClick={() => openImageColorPicker(cIndex)}
-                          title="اضغط لاختيار اللون من الصورة"
-                          style={{
-                            width: '42px',
-                            height: '42px',
-                            borderRadius: '8px',
-                            background: variant.colorHex || '#FFFFFF',
-                            border: variant.colorHex ? '2px solid #334155' : '2px dashed #94A3B8',
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            cursor: 'pointer',
-                            boxShadow: '0 2px 4px rgba(0,0,0,0.05)',
-                            position: 'relative'
-                          }}
-                        >
-                          {!variant.colorHex && <Pipette size={18} color="#64748B" />}
-                        </button>
-                        <div style={{ display: 'flex', flexDirection: 'column' }}>
-                          <span style={{ fontSize: '0.72rem', fontWeight: 800, color: 'var(--burgundy)' }}>
-                            {variant.colorHex ? 'درجة اللون:' : 'مربع اللون (فارغ):'}
-                          </span>
-                          <span style={{ fontSize: '0.75rem', color: '#64748B', fontFamily: 'monospace' }}>
-                            {variant.colorHex || 'اضغط للاختيار'}
-                          </span>
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', width: '90px' }}>
+                          <label style={{ fontSize: '0.75rem', fontWeight: 700, color: '#475569' }}>أكبر مقاس :</label>
+                          <input
+                            type="number"
+                            min="1"
+                            value={maxPointure}
+                            onChange={(e) => setMaxPointure(e.target.value)}
+                            style={{ padding: '6px', borderRadius: '6px', border: '1px solid #CBD5E1', textAlign: 'center', fontWeight: 800 }}
+                          />
                         </div>
-                      </div>
-
-                      <div style={{ flex: 1, minWidth: '160px', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                        <input 
-                          type="text" 
-                          placeholder="اسم اللون (Ex: Rose Poudre, أحمر)..." 
-                          value={variant.color} 
-                          onChange={(e) => handleColorNameChange(cIndex, e.target.value)}
-                          className="form-input" 
-                          style={{ flex: 1, padding: '6px 10px', fontWeight: 700 }}
-                        />
-                        {colorVariants.length > 1 && (
-                          <button type="button" onClick={() => handleRemoveColor(cIndex)} style={{ background: 'none', border: 'none', color: '#D32F2F', cursor: 'pointer' }}>
-                            <Trash2 size={18} />
-                          </button>
-                        )}
-                      </div>
-                    </div>
-
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px', marginBottom: '8px' }}>
-                      <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', margin: 0 }}>
-                        ✔️ اختر المقاسات المتوفرة وأدخل الكمية (Cochez les tailles en stock) :
-                      </p>
-                      <div style={{ display: 'flex', gap: '6px' }}>
                         <button
                           type="button"
-                          onClick={() => handleSelectAllSizes(cIndex)}
-                          style={{
-                            padding: '4px 10px',
-                            background: '#F1F5F9',
-                            border: '1px solid #CBD5E1',
-                            borderRadius: '6px',
-                            fontSize: '0.72rem',
-                            fontWeight: 800,
-                            cursor: 'pointer',
-                            color: '#1E293B',
-                            display: 'flex',
-                            alignItems: 'center',
-                            gap: '4px',
-                            transition: 'all 0.15s ease'
-                          }}
-                          onMouseOver={(e) => { e.currentTarget.style.background = '#E2E8F0'; }}
-                          onMouseOut={(e) => { e.currentTarget.style.background = '#F1F5F9'; }}
+                          onClick={generatePointuresGlobally}
+                          className="btn btn-secondary"
+                          style={{ padding: '8px 14px', height: '38px', background: 'linear-gradient(135deg, #1E293B, #334155)', color: '#FFF', fontWeight: 800, border: 'none' }}
                         >
-                          ✓ تحديد الكل (Tout sélectionner)
+                          ⚡ توليد المقاسات (Générer)
                         </button>
-                        <button
-                          type="button"
-                          onClick={() => handleDeselectAllSizes(cIndex)}
-                          style={{
-                            padding: '4px 10px',
-                            background: '#FFF5F5',
-                            border: '1px solid #FEE2E2',
-                            borderRadius: '6px',
-                            fontSize: '0.72rem',
-                            fontWeight: 800,
-                            cursor: 'pointer',
-                            color: '#991B1B',
-                            display: 'flex',
-                            alignItems: 'center',
-                            gap: '4px',
-                            transition: 'all 0.15s ease'
-                          }}
-                          onMouseOver={(e) => { e.currentTarget.style.background = '#FEE2E2'; }}
-                          onMouseOut={(e) => { e.currentTarget.style.background = '#FFF5F5'; }}
-                        >
-                          ✕ إلغاء الكل (Désélectionner)
-                        </button>
-                      </div>
-                    </div>
-
-                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', marginBottom: '12px' }}>
-                      {(sizeSystem === 'shoes'
-                        ? (() => {
-                            const min = Math.min(Number(minPointure), Number(maxPointure)) || 36;
-                            const max = Math.max(Number(minPointure), Number(maxPointure)) || 42;
-                            const sizeKeys = Object.keys(variant.selectedSizes).filter(k => !isNaN(k) && k.trim() !== '').map(Number);
-                            const finalMin = sizeKeys.length > 0 ? Math.min(min, ...sizeKeys) : min;
-                            const finalMax = sizeKeys.length > 0 ? Math.max(max, ...sizeKeys) : max;
-                            const arr = [];
-                            for (let p = finalMin; p <= finalMax; p++) {
-                              arr.push(String(p));
-                            }
-                            return arr;
-                          })()
-                        : ALL_SIZES
-                      ).map(size => {
-                        const isChecked = variant.selectedSizes[size] !== undefined;
-                        return (
-                          <button
-                            type="button"
-                            key={size}
-                            onClick={() => handleToggleSize(cIndex, size)}
-                            style={{
-                              padding: '6px 12px',
-                              borderRadius: '6px',
-                              border: isChecked ? '2px solid var(--burgundy)' : '1px solid var(--border-light)',
-                              background: isChecked ? 'var(--rose-light)' : '#FAF8F5',
-                              fontWeight: 700,
-                              fontSize: '0.85rem',
-                              cursor: 'pointer'
-                            }}
-                          >
-                            {isChecked ? '✅ ' : ''}{size}
-                          </button>
-                        );
-                      })}
-                    </div>
-
-                    {/* Quantity Inputs for checked sizes */}
-                    {Object.keys(variant.selectedSizes).length > 0 && (
-                      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '10px', background: '#F7F5F2', padding: '10px', borderRadius: '8px' }}>
-                        {Object.entries(variant.selectedSizes).sort((a, b) => {
-                          const numA = Number(a[0]);
-                          const numB = Number(b[0]);
-                          if (!isNaN(numA) && !isNaN(numB)) return numA - numB;
-                          if (!isNaN(numA)) return -1;
-                          if (!isNaN(numB)) return 1;
-                          return ALL_SIZES.indexOf(a[0]) - ALL_SIZES.indexOf(b[0]);
-                        }).map(([sz, qty]) => (
-                          <div key={sz}>
-                            <label style={{ fontSize: '0.75rem', fontWeight: 700 }}>Quantité ({sz}) :</label>
-                            <input 
-                              type="number" 
-                              min="0" 
-                              value={qty} 
-                              onChange={(e) => handleSizeQtyChange(cIndex, sz, e.target.value)}
-                              className="form-input"
-                              style={{ padding: '6px', textAlign: 'center', fontWeight: 800 }}
-                            />
-                          </div>
-                        ))}
                       </div>
                     )}
                   </div>
-                );
-              })}
-              </div>
+
+                  {colorVariants.map((variant, cIndex) => {
+                    const variantImg = variant.image || images[0] || '';
+                    return (
+                      <div key={cIndex} style={{ background: 'white', padding: '14px', borderRadius: '10px', marginBottom: '14px', border: '1px solid var(--border-light)' }}>
+                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '12px', alignItems: 'center', marginBottom: '12px', background: '#F8FAFC', padding: '10px', borderRadius: '8px', border: '1px solid #E2E8F0' }}>
+                          <span style={{ fontWeight: 800, color: 'var(--burgundy)' }}>#{cIndex + 1} اللون :</span>
+
+                          {/* Image Thumbnail & Selector for this variant */}
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                            {variantImg ? (
+                              <img src={variantImg} alt="variant" style={{ width: '44px', height: '44px', objectFit: 'cover', borderRadius: '8px', border: '2px solid var(--border-light)' }} />
+                            ) : (
+                              <div style={{ width: '44px', height: '44px', borderRadius: '8px', background: '#E2E8F0', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '0.65rem', color: '#64748B' }}>
+                                لا صورة
+                              </div>
+                            )}
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                              {images.length > 0 && (
+                                <select
+                                  value={variantImg}
+                                  onChange={(e) => handleColorImageChange(cIndex, e.target.value)}
+                                  style={{ fontSize: '0.75rem', padding: '2px 4px', borderRadius: '4px', border: '1px solid #CBD5E1', maxWidth: '110px' }}
+                                >
+                                  <option value="">-- صورة اللون --</option>
+                                  {images.map((imgUrl, iIdx) => (
+                                    <option key={iIdx} value={imgUrl}>صورة #{iIdx + 1}</option>
+                                  ))}
+                                </select>
+                              )}
+                              <label style={{ fontSize: '0.72rem', color: 'var(--burgundy)', fontWeight: 700, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '2px' }}>
+                                <Upload size={12} /> رفع صورة للون
+                                <input type="file" accept="image/*" style={{ display: 'none' }} onChange={(e) => handleVariantImageUpload(cIndex, e)} />
+                              </label>
+                            </div>
+                          </div>
+
+                          {/* Color Square Box & Eyedropper Launcher */}
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                            <button
+                              type="button"
+                              onClick={() => openImageColorPicker(cIndex)}
+                              title="اضغط لاختيار اللون من الصورة"
+                              style={{
+                                width: '42px',
+                                height: '42px',
+                                borderRadius: '8px',
+                                background: variant.colorHex || '#FFFFFF',
+                                border: variant.colorHex ? '2px solid #334155' : '2px dashed #94A3B8',
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                cursor: 'pointer',
+                                boxShadow: '0 2px 4px rgba(0,0,0,0.05)',
+                                position: 'relative'
+                              }}
+                            >
+                              {!variant.colorHex && <Pipette size={18} color="#64748B" />}
+                            </button>
+                            <div style={{ display: 'flex', flexDirection: 'column' }}>
+                              <span style={{ fontSize: '0.72rem', fontWeight: 800, color: 'var(--burgundy)' }}>
+                                {variant.colorHex ? 'درجة اللون:' : 'مربع اللون (فارغ):'}
+                              </span>
+                              <span style={{ fontSize: '0.75rem', color: '#64748B', fontFamily: 'monospace' }}>
+                                {variant.colorHex || 'اضغط للاختيار'}
+                              </span>
+                            </div>
+                          </div>
+
+                          <div style={{ flex: 1, minWidth: '160px', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                            <input
+                              type="text"
+                              placeholder="اسم اللون (Ex: Rose Poudre, أحمر)..."
+                              value={variant.color}
+                              onChange={(e) => handleColorNameChange(cIndex, e.target.value)}
+                              className="form-input"
+                              style={{ flex: 1, padding: '6px 10px', fontWeight: 700 }}
+                            />
+                            {colorVariants.length > 1 && (
+                              <button type="button" onClick={() => handleRemoveColor(cIndex)} style={{ background: 'none', border: 'none', color: '#D32F2F', cursor: 'pointer' }}>
+                                <Trash2 size={18} />
+                              </button>
+                            )}
+                          </div>
+                        </div>
+
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px', marginBottom: '8px' }}>
+                          <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', margin: 0 }}>
+                            ✔️ اختر المقاسات المتوفرة وأدخل الكمية (Cochez les tailles en stock) :
+                          </p>
+                          <div style={{ display: 'flex', gap: '6px' }}>
+                            <button
+                              type="button"
+                              onClick={() => handleSelectAllSizes(cIndex)}
+                              style={{
+                                padding: '4px 10px',
+                                background: '#F1F5F9',
+                                border: '1px solid #CBD5E1',
+                                borderRadius: '6px',
+                                fontSize: '0.72rem',
+                                fontWeight: 800,
+                                cursor: 'pointer',
+                                color: '#1E293B',
+                                display: 'flex',
+                                alignItems: 'center',
+                                gap: '4px',
+                                transition: 'all 0.15s ease'
+                              }}
+                              onMouseOver={(e) => { e.currentTarget.style.background = '#E2E8F0'; }}
+                              onMouseOut={(e) => { e.currentTarget.style.background = '#F1F5F9'; }}
+                            >
+                              ✓ تحديد الكل (Tout sélectionner)
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleDeselectAllSizes(cIndex)}
+                              style={{
+                                padding: '4px 10px',
+                                background: '#FFF5F5',
+                                border: '1px solid #FEE2E2',
+                                borderRadius: '6px',
+                                fontSize: '0.72rem',
+                                fontWeight: 800,
+                                cursor: 'pointer',
+                                color: '#991B1B',
+                                display: 'flex',
+                                alignItems: 'center',
+                                gap: '4px',
+                                transition: 'all 0.15s ease'
+                              }}
+                              onMouseOver={(e) => { e.currentTarget.style.background = '#FEE2E2'; }}
+                              onMouseOut={(e) => { e.currentTarget.style.background = '#FFF5F5'; }}
+                            >
+                              ✕ إلغاء الكل (Désélectionner)
+                            </button>
+                          </div>
+                        </div>
+
+                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', marginBottom: '12px' }}>
+                          {(sizeSystem === 'shoes'
+                            ? (() => {
+                              const min = Math.min(Number(minPointure), Number(maxPointure)) || 36;
+                              const max = Math.max(Number(minPointure), Number(maxPointure)) || 42;
+                              const sizeKeys = Object.keys(variant.selectedSizes).filter(k => !isNaN(k) && k.trim() !== '').map(Number);
+                              const finalMin = sizeKeys.length > 0 ? Math.min(min, ...sizeKeys) : min;
+                              const finalMax = sizeKeys.length > 0 ? Math.max(max, ...sizeKeys) : max;
+                              const arr = [];
+                              for (let p = finalMin; p <= finalMax; p++) {
+                                arr.push(String(p));
+                              }
+                              return arr;
+                            })()
+                            : ALL_SIZES
+                          ).map(size => {
+                            const isChecked = variant.selectedSizes[size] !== undefined;
+                            return (
+                              <button
+                                type="button"
+                                key={size}
+                                onClick={() => handleToggleSize(cIndex, size)}
+                                style={{
+                                  padding: '6px 12px',
+                                  borderRadius: '6px',
+                                  border: isChecked ? '2px solid var(--burgundy)' : '1px solid var(--border-light)',
+                                  background: isChecked ? 'var(--rose-light)' : '#FAF8F5',
+                                  fontWeight: 700,
+                                  fontSize: '0.85rem',
+                                  cursor: 'pointer'
+                                }}
+                              >
+                                {isChecked ? '✅ ' : ''}{size}
+                              </button>
+                            );
+                          })}
+                        </div>
+
+                        {/* Quantity Inputs for checked sizes */}
+                        {Object.keys(variant.selectedSizes).length > 0 && (
+                          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '10px', background: '#F7F5F2', padding: '10px', borderRadius: '8px' }}>
+                            {Object.entries(variant.selectedSizes).sort((a, b) => {
+                              const numA = Number(a[0]);
+                              const numB = Number(b[0]);
+                              if (!isNaN(numA) && !isNaN(numB)) return numA - numB;
+                              if (!isNaN(numA)) return -1;
+                              if (!isNaN(numB)) return 1;
+                              return ALL_SIZES.indexOf(a[0]) - ALL_SIZES.indexOf(b[0]);
+                            }).map(([sz, qty]) => (
+                              <div key={sz}>
+                                <label style={{ fontSize: '0.75rem', fontWeight: 700 }}>Quantité ({sz}) :</label>
+                                <input
+                                  type="number"
+                                  min="0"
+                                  value={qty}
+                                  onChange={(e) => handleSizeQtyChange(cIndex, sz, e.target.value)}
+                                  className="form-input"
+                                  style={{ padding: '6px', textAlign: 'center', fontWeight: 800 }}
+                                />
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
               ) : (
                 <div style={{ border: '2px dashed var(--border-light)', padding: '16px', borderRadius: '12px', background: '#FAF8F5' }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
@@ -1533,13 +1663,13 @@ export default function StockTab({ products, onAddProduct, onUpdateProduct, onDe
                       <Plus size={14} /> إضافة لون آخر
                     </button>
                   </div>
-                  
+
                   {colorVariants.map((variant, cIndex) => {
                     const variantImg = variant.image || images[0] || '';
                     return (
                       <div key={cIndex} style={{ background: 'white', padding: '14px', borderRadius: '10px', marginBottom: '14px', border: '1px solid var(--border-light)', display: 'flex', flexWrap: 'wrap', gap: '12px', alignItems: 'center' }}>
                         <span style={{ fontWeight: 800, color: 'var(--burgundy)' }}>#{cIndex + 1} اللون :</span>
-                        
+
                         {/* Image Thumbnail & Selector */}
                         <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
                           {variantImg ? (
@@ -1587,12 +1717,12 @@ export default function StockTab({ products, onAddProduct, onUpdateProduct, onDe
                         </div>
 
                         <div style={{ flex: 1, minWidth: '160px', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                          <input 
-                            type="text" 
-                            placeholder="اسم اللون (Ex: Rouge)..." 
-                            value={variant.color} 
+                          <input
+                            type="text"
+                            placeholder="اسم اللون (Ex: Rouge)..."
+                            value={variant.color}
                             onChange={(e) => handleColorNameChange(cIndex, e.target.value)}
-                            className="form-input" 
+                            className="form-input"
                             style={{ flex: 1, padding: '6px 10px', fontWeight: 700 }}
                           />
                           {colorVariants.length > 1 && (
@@ -1609,13 +1739,13 @@ export default function StockTab({ products, onAddProduct, onUpdateProduct, onDe
 
               <div className="form-group">
                 <label className="form-label">وصف المنتج (Description) - <span style={{ color: '#64748B', fontWeight: 600 }}>اختياري (Optionnel)</span></label>
-                <textarea 
-                  rows="4" 
-                  value={description} 
-                  onChange={(e) => setDescription(e.target.value)} 
-                  className="form-input" 
+                <textarea
+                  rows="4"
+                  value={description}
+                  onChange={(e) => setDescription(e.target.value)}
+                  className="form-input"
                   style={{ minHeight: '100px', lineHeight: '1.6' }}
-                  placeholder="وصف المنتج (اختياري)..." 
+                  placeholder="وصف المنتج (اختياري)..."
                 />
               </div>
 
@@ -1627,9 +1757,9 @@ export default function StockTab({ products, onAddProduct, onUpdateProduct, onDe
                   <p style={{ color: '#64748B', fontSize: '0.82rem', margin: 0 }}>
                     اختر المنتجات التي تود اقتراحها للزبائن ليشتروها مع هذا المنتج (مثل بلغة/حذاء مع بيجامة).
                   </p>
-                  
-                  <input 
-                    type="text" 
+
+                  <input
+                    type="text"
                     placeholder="ابحث عن منتج مكمل باسمه... (Rechercher)"
                     value={crossSellSearch}
                     onChange={(e) => setCrossSellSearch(e.target.value)}
@@ -1656,16 +1786,16 @@ export default function StockTab({ products, onAddProduct, onUpdateProduct, onDe
                           {filteredCrossSellProducts.map(p => {
                             const isChecked = linkedProductIds.includes(p.id);
                             const firstImage = p.images?.[0] || p.image || '';
-                            
+
                             return (
-                              <label 
-                                key={p.id} 
-                                style={{ 
-                                  display: 'flex', 
-                                  alignItems: 'center', 
-                                  gap: '12px', 
-                                  padding: '8px 12px', 
-                                  borderBottom: '1px solid #F1F5F9', 
+                              <label
+                                key={p.id}
+                                style={{
+                                  display: 'flex',
+                                  alignItems: 'center',
+                                  gap: '12px',
+                                  padding: '8px 12px',
+                                  borderBottom: '1px solid #F1F5F9',
                                   cursor: 'pointer',
                                   userSelect: 'none',
                                   margin: 0,
@@ -1673,8 +1803,8 @@ export default function StockTab({ products, onAddProduct, onUpdateProduct, onDe
                                   transition: 'background 0.2s'
                                 }}
                               >
-                                <input 
-                                  type="checkbox" 
+                                <input
+                                  type="checkbox"
                                   checked={isChecked}
                                   style={{ width: '18px', height: '18px', cursor: 'pointer' }}
                                   onChange={() => {
@@ -1715,10 +1845,10 @@ export default function StockTab({ products, onAddProduct, onUpdateProduct, onDe
                 </div>
               )}
 
-              <button 
-                type="submit" 
+              <button
+                type="submit"
                 disabled={isSubmitting}
-                className="btn btn-primary" 
+                className="btn btn-primary"
                 style={{ padding: '14px', fontSize: '1.05rem', justifyContent: 'center', opacity: isSubmitting ? 0.7 : 1 }}
               >
                 <span>
@@ -1731,294 +1861,299 @@ export default function StockTab({ products, onAddProduct, onUpdateProduct, onDe
       )}
 
       <div className="animate-fade-up">
-      {/* View Selection: Categories Grid vs Product List */}
-      {(selectedViewCategory === null && searchQuery.trim() === '' && stockMode !== 'boutique') ? (
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(200px, 1fr))', gap: '20px' }}>
-          {selectableCategories.map(cat => {
-            const count = filteredProductsByMode.filter(p => {
-              return getProductCategoryGroupId(p.category, categoriesList) === cat.id;
-            }).length;
-            return (
-              <div 
-                key={cat.id} 
-                onClick={() => setSelectedViewCategory(cat.id)}
-                style={{
-                  background: 'white', padding: '24px', borderRadius: '16px', border: '1px solid var(--border-light)',
-                  display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '12px', cursor: 'pointer',
-                  boxShadow: '0 4px 6px rgba(0,0,0,0.05)', transition: 'all 0.2s ease'
-                }}
-                onMouseOver={(e) => { e.currentTarget.style.transform = 'translateY(-4px)'; e.currentTarget.style.boxShadow = '0 8px 15px rgba(0,0,0,0.1)'; }}
-                onMouseOut={(e) => { e.currentTarget.style.transform = 'translateY(0)'; e.currentTarget.style.boxShadow = '0 4px 6px rgba(0,0,0,0.05)'; }}
-              >
-                <div style={{ width: '80px', height: '80px', borderRadius: '16px', overflow: 'hidden', border: '1px solid #E2E8F0', background: '#F8FAFC', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                  {cat.image ? (
-                    <img src={cat.image} alt={cat.title} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-                  ) : (
-                    <Tag size={32} color="#800020" />
-                  )}
+        {/* View Selection: Categories Grid vs Product List */}
+        {(selectedViewCategory === null && searchQuery.trim() === '' && stockMode !== 'boutique') ? (
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(200px, 1fr))', gap: '20px' }}>
+            {selectableCategories.map(cat => {
+              const count = filteredProductsByMode.filter(p => {
+                return getProductCategoryGroupId(p.category, categoriesList) === cat.id;
+              }).length;
+              return (
+                <div
+                  key={cat.id}
+                  onClick={() => setSelectedViewCategory(cat.id)}
+                  style={{
+                    background: 'white', padding: '24px', borderRadius: '16px', border: '1px solid var(--border-light)',
+                    display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '12px', cursor: 'pointer',
+                    boxShadow: '0 4px 6px rgba(0,0,0,0.05)', transition: 'all 0.2s ease'
+                  }}
+                  onMouseOver={(e) => { e.currentTarget.style.transform = 'translateY(-4px)'; e.currentTarget.style.boxShadow = '0 8px 15px rgba(0,0,0,0.1)'; }}
+                  onMouseOut={(e) => { e.currentTarget.style.transform = 'translateY(0)'; e.currentTarget.style.boxShadow = '0 4px 6px rgba(0,0,0,0.05)'; }}
+                >
+                  <div style={{ width: '80px', height: '80px', borderRadius: '16px', overflow: 'hidden', border: '1px solid #E2E8F0', background: '#F8FAFC', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                    {cat.image ? (
+                      <img src={cat.image} alt={cat.title} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                    ) : (
+                      <Tag size={32} color="#800020" />
+                    )}
+                  </div>
+                  <h3 style={{ fontSize: '1.2rem', fontWeight: 800, color: 'var(--text-dark)', margin: 0, textAlign: 'center' }}>{cat.title}</h3>
+                  <span style={{ background: '#F1F5F9', color: '#475569', padding: '4px 12px', borderRadius: '20px', fontSize: '0.85rem', fontWeight: 700 }}>
+                    {count} منتجات
+                  </span>
                 </div>
-                <h3 style={{ fontSize: '1.2rem', fontWeight: 800, color: 'var(--text-dark)', margin: 0, textAlign: 'center' }}>{cat.title}</h3>
-                <span style={{ background: '#F1F5F9', color: '#475569', padding: '4px 12px', borderRadius: '20px', fontSize: '0.85rem', fontWeight: 700 }}>
-                  {count} منتجات
-                </span>
-              </div>
-            );
-          })}
-        </div>
-      ) : (
-        <>
-          {selectedViewCategory !== null && searchQuery.trim() === '' && (
-            <div style={{ marginBottom: '20px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
-                <button onClick={() => setSelectedViewCategory(null)} className="btn btn-secondary" style={{ padding: '8px 16px', background: '#F1F5F9', color: '#475569', border: 'none', borderRadius: '8px', fontWeight: 700, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '8px' }}>
-                  ⬅️ رجوع للأقسام (Retour aux catégories)
-                </button>
-                <h3 style={{ margin: 0, fontSize: '1.4rem', fontWeight: 800, color: 'var(--burgundy-dark)' }}>
-                  {selectableCategories.find(c => c.id === selectedViewCategory)?.title}
-                </h3>
-              </div>
-              <button onClick={() => handleOpenNewForCategory(selectedViewCategory)} className="btn btn-primary" style={{ padding: '8px 16px', fontSize: '0.9rem' }}>
-                <Plus size={16} /> إضافة في هذا القسم
-              </button>
-            </div>
-          )}
-
-          <div style={{ display: 'grid', gridTemplateColumns: stockMode === 'boutique' ? 'repeat(auto-fill, minmax(160px, 1fr))' : 'repeat(auto-fill, minmax(340px, 1fr))', gap: '20px' }}>
-            {filteredProductsByMode
-              .filter(p => {
-                if (selectedViewCategory === null || searchQuery.trim() !== '') return true;
-                return getProductCategoryGroupId(p.category, categoriesList) === selectedViewCategory;
-              })
-              .filter(p => {
-                const q = searchQuery.toLowerCase().trim();
-                if (!q) return true;
-                return p.title.toLowerCase().startsWith(q) || (p.barcode && String(p.barcode).startsWith(q));
-              })
-              .map(p => stockMode === 'boutique' ? (
-                <div key={p.id} onClick={() => setQuickViewProduct(p)} style={{ background: 'white', borderRadius: '12px', border: '1px solid var(--border-light)', overflow: 'hidden', boxShadow: 'var(--shadow-sm)', display: 'flex', flexDirection: 'column', position: 'relative', cursor: 'pointer' }}>
-                  <div style={{ position: 'relative', height: '140px' }}>
-                    <img src={(p.images && p.images[0]) || p.image || ''} alt={p.title} style={{ width: '100%', height: '100%', objectFit: 'cover', backgroundColor: '#f3f4f6' }} />
-                    <div style={{ position: 'absolute', top: 6, right: 6, display: 'flex', gap: 4 }}>
-                      <button type="button" onClick={(e) => { e.stopPropagation(); handlePrintBarcodeDirectly(p); }} style={{ background: 'white', border: 'none', padding: 5, borderRadius: '50%', cursor: 'pointer', boxShadow: '0 2px 4px rgba(0,0,0,0.15)', display: 'flex', alignItems: 'center', justifyContent: 'center' }} title="Barcode">
-                        <BarcodeIcon size={12} color="#4F46E5" />
-                      </button>
-                      <button type="button" onClick={(e) => { e.stopPropagation(); handleOpenEdit(p); }} style={{ background: 'white', border: 'none', padding: 5, borderRadius: '50%', cursor: 'pointer', boxShadow: '0 2px 4px rgba(0,0,0,0.15)', display: 'flex', alignItems: 'center', justifyContent: 'center' }} title="Modifier">
-                        <Edit2 size={12} color="#1565C0" />
-                      </button>
-                      <button type="button" onClick={(e) => { e.stopPropagation(); setDeleteModal({ isOpen: true, targetId: p.id, targetTitle: p.title }); }} style={{ background: 'white', border: 'none', padding: 5, borderRadius: '50%', cursor: 'pointer', boxShadow: '0 2px 4px rgba(0,0,0,0.15)', display: 'flex', alignItems: 'center', justifyContent: 'center' }} title="Supprimer">
-                        <Trash2 size={12} color="#D32F2F" />
-                      </button>
-                    </div>
-                  </div>
-                  <div style={{ padding: '8px', flex: 1, display: 'flex', flexDirection: 'column', justifyContent: 'center' }}>
-                    <h4 style={{ fontSize: '0.82rem', fontWeight: 800, color: 'var(--text-dark)', margin: 0, textAlign: 'center', height: '36px', overflow: 'hidden', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', lineHeight: '1.2' }}>
-                      {p.title}
-                    </h4>
-                  </div>
-                </div>
-              ) : (
-              <div key={p.id} style={{ 
-                background: 'white', 
-                borderRadius: '16px', 
-                border: (stockMode === 'livraison' && isProductHiddenFromStore(p)) ? '1.5px dashed #FCA5A5' : '1px solid var(--border-light)', 
-                overflow: 'hidden', 
-                boxShadow: 'var(--shadow-sm)', 
-                display: 'flex', 
-                flexDirection: 'column',
-                opacity: (stockMode === 'livraison' && isProductHiddenFromStore(p)) ? 0.78 : 1,
-                transition: 'all 0.2s ease'
-              }}>
-                <div style={{ position: 'relative', height: '280px' }}>
-                  <div className="hide-scrollbar" style={{ display: 'flex', overflowX: 'auto', scrollSnapType: 'x mandatory', width: '100%', height: '100%', scrollBehavior: 'smooth', WebkitOverflowScrolling: 'touch' }}>
-                    {(p.images && p.images.length > 0 ? p.images : (p.image ? [p.image] : [])).map((img, idx) => (
-                      <img key={idx} src={img} alt={`${p.title} ${idx + 1}`} style={{ minWidth: '100%', height: '100%', objectFit: 'cover', scrollSnapAlign: 'start', backgroundColor: '#f3f4f6' }} />
-                    ))}
-                  </div>
-                  {stockMode === 'livraison' && isProductHiddenFromStore(p) && (
-                    <span style={{ 
-                      position: 'absolute', 
-                      top: 10, 
-                      left: 10, 
-                      background: 'rgba(220, 38, 38, 0.92)', 
-                      color: 'white', 
-                      padding: '4px 10px', 
-                      borderRadius: 20, 
-                      fontSize: '0.76rem', 
-                      fontWeight: 800, 
-                      display: 'flex', 
-                      alignItems: 'center', 
-                      gap: '4px',
-                      boxShadow: '0 2px 6px rgba(0,0,0,0.25)',
-                      backdropFilter: 'blur(4px)'
-                    }}>
-                      <EyeOff size={12} color="#FFF" /> مخفي من المتجر
-                    </span>
-                  )}
-              <div style={{ position: 'absolute', top: 10, right: 10, display: 'flex', gap: 6 }}>
-                {stockMode === 'livraison' && (
-                  <button 
-                    type="button" 
-                    onClick={(e) => { e.stopPropagation(); handleToggleProductVisibility(p); }} 
-                    style={{ 
-                      background: isProductHiddenFromStore(p) ? '#FEF2F2' : '#F0FDF4', 
-                      border: isProductHiddenFromStore(p) ? '1px solid #FCA5A5' : '1px solid #86EFAC', 
-                      padding: 8, 
-                      borderRadius: '50%', 
-                      cursor: 'pointer', 
-                      boxShadow: '0 2px 6px rgba(0,0,0,0.2)',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center'
-                    }} 
-                    title={isProductHiddenFromStore(p) ? "المنتج مخفي حالياً — انقر لإظهاره على المتجر للزبائن" : "المنتج ظاهر حالياً — انقر لإخفائه من المتجر للزبائن"}
-                  >
-                    {isProductHiddenFromStore(p) ? <EyeOff size={16} color="#DC2626" /> : <Eye size={16} color="#16A34A" />}
+              );
+            })}
+          </div>
+        ) : (
+          <>
+            {selectedViewCategory !== null && searchQuery.trim() === '' && (
+              <div style={{ marginBottom: '20px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
+                  <button onClick={() => setSelectedViewCategory(null)} className="btn btn-secondary" style={{ padding: '8px 16px', background: '#F1F5F9', color: '#475569', border: 'none', borderRadius: '8px', fontWeight: 700, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                    ⬅️ رجوع للأقسام (Retour aux catégories)
                   </button>
-                )}
-                <button type="button" onClick={() => handlePrintBarcodeDirectly(p)} style={{ background: 'white', border: 'none', padding: 8, borderRadius: '50%', cursor: 'pointer', boxShadow: '0 2px 6px rgba(0,0,0,0.2)' }} title="Imprimer Code Barres">
-                  <BarcodeIcon size={16} color="#4F46E5" />
-                </button>
-                <button type="button" onClick={() => handleOpenEdit(p)} style={{ background: 'white', border: 'none', padding: 8, borderRadius: '50%', cursor: 'pointer', boxShadow: '0 2px 6px rgba(0,0,0,0.2)' }} title="Modifier">
-                  <Edit2 size={16} color="#1565C0" />
-                </button>
-                <button type="button" onClick={(e) => { e.stopPropagation(); setDeleteModal({ isOpen: true, targetId: p.id, targetTitle: p.title }); }} style={{ background: 'white', border: 'none', padding: 8, borderRadius: '50%', cursor: 'pointer', boxShadow: '0 2px 6px rgba(0,0,0,0.2)' }} title="Supprimer">
-                  <Trash2 size={16} color="#D32F2F" />
+                  <h3 style={{ margin: 0, fontSize: '1.4rem', fontWeight: 800, color: 'var(--burgundy-dark)' }}>
+                    {selectableCategories.find(c => c.id === selectedViewCategory)?.title}
+                  </h3>
+                </div>
+                <button onClick={() => handleOpenNewForCategory(selectedViewCategory)} className="btn btn-primary" style={{ padding: '8px 16px', fontSize: '0.9rem' }}>
+                  <Plus size={16} /> إضافة في هذا القسم
                 </button>
               </div>
-            </div>
+            )}
 
-            <div style={{ padding: '16px', flex: 1, display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}>
-              <div>
-                <h3 style={{ fontSize: '1.05rem', fontWeight: 800, color: 'var(--text-dark)', marginBottom: 6 }}>{p.title}</h3>
-                <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', marginBottom: 12 }}>
-                  🏢 Fournisseur : <strong>{p.supplier || 'N/A'}</strong>
-                </p>
-
-                {/* Colors & Sizes breakdown */}
-                {stockMode === 'gros' ? (
-                  <div style={{ background: '#F1F5F9', padding: '10px', borderRadius: '8px', marginBottom: 14 }}>
-                    <span style={{ fontSize: '0.8rem', fontWeight: 800, color: 'var(--burgundy)' }}>📊 الألوان المتاحة وتكوين السيري :</span>
-                    <div style={{ marginTop: 6, marginBottom: 8, display: 'flex', alignItems: 'center', gap: '6px' }}>
-                      <span style={{ fontSize: '0.8rem', fontWeight: 700, color: '#333' }}>🎨 الألوان:</span> 
-                      <div style={{ display: 'flex', gap: '4px' }}>
-                        {getParsedColorVariants(p).map((cv, i) => (
-                          <div key={i} title={cv.color} style={{ width: '16px', height: '16px', borderRadius: '50%', background: cv.colorHex || '#CBD5E1', border: '1px solid #94A3B8' }} />
-                        ))}
+            <div style={{ display: 'grid', gridTemplateColumns: stockMode === 'boutique' ? 'repeat(auto-fill, minmax(160px, 1fr))' : 'repeat(auto-fill, minmax(340px, 1fr))', gap: '20px' }}>
+              {filteredProductsByMode
+                .filter(p => {
+                  if (selectedViewCategory === null || searchQuery.trim() !== '') return true;
+                  return getProductCategoryGroupId(p.category, categoriesList) === selectedViewCategory;
+                })
+                .filter(p => {
+                  const q = searchQuery.toLowerCase().trim();
+                  if (!q) return true;
+                  return p.title.toLowerCase().includes(q) || (p.sku && String(p.sku).toLowerCase().includes(q)) || (p.barcode && String(p.barcode).toLowerCase().includes(q));
+                })
+                .map(p => stockMode === 'boutique' ? (
+                  <div key={p.id} onClick={() => setQuickViewProduct(p)} style={{ background: 'white', borderRadius: '12px', border: '1px solid var(--border-light)', overflow: 'hidden', boxShadow: 'var(--shadow-sm)', display: 'flex', flexDirection: 'column', position: 'relative', cursor: 'pointer' }}>
+                    <div style={{ position: 'relative', height: '140px' }}>
+                      <img src={(p.images && p.images[0]) || p.image || ''} alt={p.title} style={{ width: '100%', height: '100%', objectFit: 'cover', backgroundColor: '#f3f4f6' }} />
+                      <div style={{ position: 'absolute', top: 6, right: 6, display: 'flex', gap: 4 }}>
+                        <button type="button" onClick={(e) => { e.stopPropagation(); handlePrintBarcodeDirectly(p); }} style={{ background: 'white', border: 'none', padding: 5, borderRadius: '50%', cursor: 'pointer', boxShadow: '0 2px 4px rgba(0,0,0,0.15)', display: 'flex', alignItems: 'center', justifyContent: 'center' }} title="Barcode">
+                          <BarcodeIcon size={12} color="#4F46E5" />
+                        </button>
+                        <button type="button" onClick={(e) => { e.stopPropagation(); handleOpenEdit(p); }} style={{ background: 'white', border: 'none', padding: 5, borderRadius: '50%', cursor: 'pointer', boxShadow: '0 2px 4px rgba(0,0,0,0.15)', display: 'flex', alignItems: 'center', justifyContent: 'center' }} title="Modifier">
+                          <Edit2 size={12} color="#1565C0" />
+                        </button>
+                        <button type="button" onClick={(e) => { e.stopPropagation(); setDeleteModal({ isOpen: true, targetId: p.id, targetTitle: p.title }); }} style={{ background: 'white', border: 'none', padding: 5, borderRadius: '50%', cursor: 'pointer', boxShadow: '0 2px 4px rgba(0,0,0,0.15)', display: 'flex', alignItems: 'center', justifyContent: 'center' }} title="Supprimer">
+                          <Trash2 size={12} color="#D32F2F" />
+                        </button>
                       </div>
                     </div>
-                    {(() => {
-                      const descParts = (p.description || '').split('|||');
-                      try {
-                        const meta = descParts[1] ? JSON.parse(descParts[1]) : {};
-                        if (meta.serieConfig && Object.keys(meta.serieConfig).length > 0) {
-                          return (
-                            <div style={{ fontSize: '0.8rem' }}>
-                              <span style={{ fontWeight: 700, color: '#333' }}>📦 السيري الواحدة تحتوي على:</span>
-                              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 4 }}>
-                                {Object.entries(meta.serieConfig).map(([sz, qty]) => (
-                                  <span key={sz} style={{ background: 'white', border: '1px solid #CBD5E1', padding: '2px 6px', borderRadius: 4 }}>{sz}: <strong>{qty}</strong></span>
+                    <div style={{ padding: '8px', flex: 1, display: 'flex', flexDirection: 'column', justifyContent: 'center' }}>
+                      <h4 style={{ fontSize: '0.82rem', fontWeight: 800, color: 'var(--text-dark)', margin: 0, textAlign: 'center', height: '36px', overflow: 'hidden', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', lineHeight: '1.2' }}>
+                        {p.title}
+                      </h4>
+                    </div>
+                  </div>
+                ) : (
+                  <div key={p.id} style={{
+                    background: 'white',
+                    borderRadius: '16px',
+                    border: (stockMode === 'livraison' && isProductHiddenFromStore(p)) ? '1.5px dashed #FCA5A5' : '1px solid var(--border-light)',
+                    overflow: 'hidden',
+                    boxShadow: 'var(--shadow-sm)',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    opacity: (stockMode === 'livraison' && isProductHiddenFromStore(p)) ? 0.78 : 1,
+                    transition: 'all 0.2s ease'
+                  }}>
+                    <div style={{ position: 'relative', height: '280px' }}>
+                      <div className="hide-scrollbar" style={{ display: 'flex', overflowX: 'auto', scrollSnapType: 'x mandatory', width: '100%', height: '100%', scrollBehavior: 'smooth', WebkitOverflowScrolling: 'touch' }}>
+                        {(p.images && p.images.length > 0 ? p.images : (p.image ? [p.image] : [])).map((img, idx) => (
+                          <img key={idx} src={img} alt={`${p.title} ${idx + 1}`} style={{ minWidth: '100%', height: '100%', objectFit: 'cover', scrollSnapAlign: 'start', backgroundColor: '#f3f4f6' }} />
+                        ))}
+                      </div>
+                      {stockMode === 'livraison' && isProductHiddenFromStore(p) && (
+                        <span style={{
+                          position: 'absolute',
+                          top: 10,
+                          left: 10,
+                          background: 'rgba(220, 38, 38, 0.92)',
+                          color: 'white',
+                          padding: '4px 10px',
+                          borderRadius: 20,
+                          fontSize: '0.76rem',
+                          fontWeight: 800,
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: '4px',
+                          boxShadow: '0 2px 6px rgba(0,0,0,0.25)',
+                          backdropFilter: 'blur(4px)'
+                        }}>
+                          <EyeOff size={12} color="#FFF" /> مخفي من المتجر
+                        </span>
+                      )}
+                      <div style={{ position: 'absolute', top: 10, right: 10, display: 'flex', gap: 6 }}>
+                        {stockMode === 'livraison' && (
+                          <button
+                            type="button"
+                            onClick={(e) => { e.stopPropagation(); handleToggleProductVisibility(p); }}
+                            style={{
+                              background: isProductHiddenFromStore(p) ? '#FEF2F2' : '#F0FDF4',
+                              border: isProductHiddenFromStore(p) ? '1px solid #FCA5A5' : '1px solid #86EFAC',
+                              padding: 8,
+                              borderRadius: '50%',
+                              cursor: 'pointer',
+                              boxShadow: '0 2px 6px rgba(0,0,0,0.2)',
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'center'
+                            }}
+                            title={isProductHiddenFromStore(p) ? "المنتج مخفي حالياً — انقر لإظهاره على المتجر للزبائن" : "المنتج ظاهر حالياً — انقر لإخفائه من المتجر للزبائن"}
+                          >
+                            {isProductHiddenFromStore(p) ? <EyeOff size={16} color="#DC2626" /> : <Eye size={16} color="#16A34A" />}
+                          </button>
+                        )}
+                        <button type="button" onClick={() => handlePrintBarcodeDirectly(p)} style={{ background: 'white', border: 'none', padding: 8, borderRadius: '50%', cursor: 'pointer', boxShadow: '0 2px 6px rgba(0,0,0,0.2)' }} title="طباعة SKU / الكود">
+                          <BarcodeIcon size={16} color="#4F46E5" />
+                        </button>
+                        <button type="button" onClick={() => handleOpenEdit(p)} style={{ background: 'white', border: 'none', padding: 8, borderRadius: '50%', cursor: 'pointer', boxShadow: '0 2px 6px rgba(0,0,0,0.2)' }} title="Modifier">
+                          <Edit2 size={16} color="#1565C0" />
+                        </button>
+                        <button type="button" onClick={(e) => { e.stopPropagation(); setDeleteModal({ isOpen: true, targetId: p.id, targetTitle: p.title }); }} style={{ background: 'white', border: 'none', padding: 8, borderRadius: '50%', cursor: 'pointer', boxShadow: '0 2px 6px rgba(0,0,0,0.2)' }} title="Supprimer">
+                          <Trash2 size={16} color="#D32F2F" />
+                        </button>
+                      </div>
+                    </div>
+
+                    <div style={{ padding: '16px', flex: 1, display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}>
+                      <div>
+                        <h3 style={{ fontSize: '1.05rem', fontWeight: 800, color: 'var(--text-dark)', marginBottom: 6 }}>{p.title}</h3>
+                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', alignItems: 'center', marginBottom: 12 }}>
+                          <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
+                            🏢 Fournisseur : <strong>{p.supplier || 'N/A'}</strong>
+                          </span>
+                          <span style={{ fontSize: '0.76rem', background: '#EEF2FF', color: '#4338CA', border: '1px solid #C7D2FE', padding: '2px 8px', borderRadius: '6px', fontWeight: 800, fontFamily: 'monospace', direction: 'ltr' }}>
+                            SKU: {p.sku || p.barcode || 'غير محدد'}
+                          </span>
+                        </div>
+
+                        {/* Colors & Sizes breakdown */}
+                        {stockMode === 'gros' ? (
+                          <div style={{ background: '#F1F5F9', padding: '10px', borderRadius: '8px', marginBottom: 14 }}>
+                            <span style={{ fontSize: '0.8rem', fontWeight: 800, color: 'var(--burgundy)' }}>📊 الألوان المتاحة وتكوين السيري :</span>
+                            <div style={{ marginTop: 6, marginBottom: 8, display: 'flex', alignItems: 'center', gap: '6px' }}>
+                              <span style={{ fontSize: '0.8rem', fontWeight: 700, color: '#333' }}>🎨 الألوان:</span>
+                              <div style={{ display: 'flex', gap: '4px' }}>
+                                {getParsedColorVariants(p).map((cv, i) => (
+                                  <div key={i} title={cv.color} style={{ width: '16px', height: '16px', borderRadius: '50%', background: cv.colorHex || '#CBD5E1', border: '1px solid #94A3B8' }} />
                                 ))}
                               </div>
                             </div>
-                          );
-                        }
-                      } catch(e) {}
-                      return null;
-                    })()}
-                  </div>
-                ) : (
-                  <div style={{ background: '#FAF8F5', padding: '10px', borderRadius: '8px', marginBottom: 14 }}>
-                    <span style={{ fontSize: '0.8rem', fontWeight: 800, color: 'var(--burgundy)' }}>📊 المخزون الحالي حسب اللون والمقاس :</span>
-                    {getParsedColorVariants(p).length === 0 ? (
-                      <div style={{ fontSize: '0.8rem', color: '#94A3B8', marginTop: 6, fontStyle: 'italic' }}>
-                        لا توجد مقاسات مسجلة (اضغط "Modifier" لتحديد المقاسات والألوان)
+                            {(() => {
+                              const descParts = (p.description || '').split('|||');
+                              try {
+                                const meta = descParts[1] ? JSON.parse(descParts[1]) : {};
+                                if (meta.serieConfig && Object.keys(meta.serieConfig).length > 0) {
+                                  return (
+                                    <div style={{ fontSize: '0.8rem' }}>
+                                      <span style={{ fontWeight: 700, color: '#333' }}>📦 السيري الواحدة تحتوي على:</span>
+                                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 4 }}>
+                                        {Object.entries(meta.serieConfig).map(([sz, qty]) => (
+                                          <span key={sz} style={{ background: 'white', border: '1px solid #CBD5E1', padding: '2px 6px', borderRadius: 4 }}>{sz}: <strong>{qty}</strong></span>
+                                        ))}
+                                      </div>
+                                    </div>
+                                  );
+                                }
+                              } catch (e) { }
+                              return null;
+                            })()}
+                          </div>
+                        ) : (
+                          <div style={{ background: '#FAF8F5', padding: '10px', borderRadius: '8px', marginBottom: 14 }}>
+                            <span style={{ fontSize: '0.8rem', fontWeight: 800, color: 'var(--burgundy)' }}>📊 المخزون الحالي حسب اللون والمقاس :</span>
+                            {getParsedColorVariants(p).length === 0 ? (
+                              <div style={{ fontSize: '0.8rem', color: '#94A3B8', marginTop: 6, fontStyle: 'italic' }}>
+                                لا توجد مقاسات مسجلة (اضغط "Modifier" لتحديد المقاسات والألوان)
+                              </div>
+                            ) : (
+                              getParsedColorVariants(p).map((cv, cIdx) => (
+                                <div key={cIdx} style={{ marginTop: 8, borderTop: cIdx > 0 ? '1px dashed #DDD' : 'none', paddingTop: cIdx > 0 ? 6 : 0 }}>
+                                  <span style={{ fontSize: '0.85rem', fontWeight: 700, color: '#333' }}>🎨 {cv.color} :</span>
+                                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 4 }}>
+                                    {Object.entries(cv.stock || {}).sort((a, b) => {
+                                      const numA = Number(a[0]);
+                                      const numB = Number(b[0]);
+                                      if (!isNaN(numA) && !isNaN(numB)) return numA - numB;
+                                      if (!isNaN(numA)) return -1;
+                                      if (!isNaN(numB)) return 1;
+                                      return ALL_SIZES.indexOf(a[0]) - ALL_SIZES.indexOf(b[0]);
+                                    }).map(([sz, qty]) => (
+                                      <div key={sz} style={{ display: 'flex', alignItems: 'center', gap: '3px', background: 'white', border: '1px solid #CBD5E1', padding: '3px 6px', borderRadius: 8, fontSize: '0.8rem', fontWeight: 700 }}>
+                                        <span style={{ color: 'var(--burgundy-dark)', fontWeight: 800 }}>{sz} :</span>
+                                        <button
+                                          type="button"
+                                          onClick={() => handleQuickQtyAdjust(p, cIdx, sz, -1)}
+                                          style={{ background: '#F1F5F9', border: '1px solid #CBD5E1', borderRadius: '4px', width: '22px', height: '22px', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', fontSize: '0.9rem', fontWeight: 900, color: '#334155' }}
+                                        >-</button>
+                                        <input
+                                          type="number"
+                                          min="0"
+                                          value={qty}
+                                          onChange={(e) => handleDirectStockChange(p, cIdx, sz, e.target.value)}
+                                          style={{
+                                            width: '46px',
+                                            padding: '2px 2px',
+                                            fontSize: '0.85rem',
+                                            fontWeight: 900,
+                                            textAlign: 'center',
+                                            borderRadius: '6px',
+                                            border: '1.5px solid #94A3B8',
+                                            background: '#F8FAFC',
+                                            color: qty > 0 ? '#15803D' : '#DC2626'
+                                          }}
+                                        />
+                                        <button
+                                          type="button"
+                                          onClick={() => handleQuickQtyAdjust(p, cIdx, sz, 1)}
+                                          style={{ background: '#F1F5F9', border: '1px solid #CBD5E1', borderRadius: '4px', width: '22px', height: '22px', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', fontSize: '0.9rem', fontWeight: 900, color: '#334155' }}
+                                        >+</button>
+                                        <span style={{ fontSize: '0.72rem', color: '#64748B' }}>قطعة</span>
+                                      </div>
+                                    ))}
+                                  </div>
+                                </div>
+                              )))}
+                          </div>
+                        )}
                       </div>
-                    ) : (
-                      getParsedColorVariants(p).map((cv, cIdx) => (
-                        <div key={cIdx} style={{ marginTop: 8, borderTop: cIdx > 0 ? '1px dashed #DDD' : 'none', paddingTop: cIdx > 0 ? 6 : 0 }}>
-                          <span style={{ fontSize: '0.85rem', fontWeight: 700, color: '#333' }}>🎨 {cv.color} :</span>
-                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 4 }}>
-                          {Object.entries(cv.stock || {}).sort((a, b) => {
-                            const numA = Number(a[0]);
-                            const numB = Number(b[0]);
-                            if (!isNaN(numA) && !isNaN(numB)) return numA - numB;
-                            if (!isNaN(numA)) return -1;
-                            if (!isNaN(numB)) return 1;
-                            return ALL_SIZES.indexOf(a[0]) - ALL_SIZES.indexOf(b[0]);
-                          }).map(([sz, qty]) => (
-                            <div key={sz} style={{ display: 'flex', alignItems: 'center', gap: '3px', background: 'white', border: '1px solid #CBD5E1', padding: '3px 6px', borderRadius: 8, fontSize: '0.8rem', fontWeight: 700 }}>
-                              <span style={{ color: 'var(--burgundy-dark)', fontWeight: 800 }}>{sz} :</span>
-                              <button
-                                type="button"
-                                onClick={() => handleQuickQtyAdjust(p, cIdx, sz, -1)}
-                                style={{ background: '#F1F5F9', border: '1px solid #CBD5E1', borderRadius: '4px', width: '22px', height: '22px', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', fontSize: '0.9rem', fontWeight: 900, color: '#334155' }}
-                              >-</button>
-                              <input
-                                type="number"
-                                min="0"
-                                value={qty}
-                                onChange={(e) => handleDirectStockChange(p, cIdx, sz, e.target.value)}
-                                style={{
-                                  width: '46px',
-                                  padding: '2px 2px',
-                                  fontSize: '0.85rem',
-                                  fontWeight: 900,
-                                  textAlign: 'center',
-                                  borderRadius: '6px',
-                                  border: '1.5px solid #94A3B8',
-                                  background: '#F8FAFC',
-                                  color: qty > 0 ? '#15803D' : '#DC2626'
-                                }}
-                              />
-                              <button
-                                type="button"
-                                onClick={() => handleQuickQtyAdjust(p, cIdx, sz, 1)}
-                                style={{ background: '#F1F5F9', border: '1px solid #CBD5E1', borderRadius: '4px', width: '22px', height: '22px', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', fontSize: '0.9rem', fontWeight: 900, color: '#334155' }}
-                              >+</button>
-                              <span style={{ fontSize: '0.72rem', color: '#64748B' }}>قطعة</span>
-                            </div>
-                          ))}
-                        </div>
-                      </div>
-                    )))}
-                  </div>
-                )}
-              </div>
 
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderTop: '1px solid var(--border-light)', paddingTop: 12 }}>
-                <div>
-                  {stockMode === 'gros' ? (
-                    <>
-                      <span style={{ fontSize: '0.92rem', fontWeight: 800, color: 'var(--burgundy)', display: 'block', direction: 'ltr' }}>
-                        📦 الجملة : {formatPrice(p.price)} DA (سعر السيري الواحدة)
-                      </span>
-                      <span style={{ fontSize: '0.92rem', fontWeight: 800, color: '#4F46E5', display: 'block', direction: 'ltr' }}>
-                        👑 جملة كبيرة : {p.oldPrice ? `${formatPrice(p.oldPrice)} DA` : '0 DA'} (من {(() => {
-                          const descParts = (p.description || '').split('|||');
-                          try {
-                            const meta = descParts[1] ? JSON.parse(descParts[1]) : {};
-                            return meta.minQtySuperGros || 5;
-                          } catch(e) { return 5; }
-                        })()} سيريات)
-                      </span>
-                    </>
-                  ) : (
-                    <>
-                      <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)', display: 'block', direction: 'ltr' }}>Achat : {p.purchasePrice ? `${formatPrice(p.purchasePrice)} DA` : 'N/A'}</span>
-                      <span style={{ fontSize: '1.15rem', fontWeight: 900, color: 'var(--burgundy)', direction: 'ltr' }}>Vente : {formatPrice(p.price)} DA</span>
-                    </>
-                  )}
-                </div>
-                <button onClick={() => handleOpenEdit(p)} className="btn btn-secondary" style={{ padding: '6px 12px', fontSize: '0.85rem' }}>
-                  <Edit2 size={14} /> Modifier
-                </button>
-              </div>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderTop: '1px solid var(--border-light)', paddingTop: 12 }}>
+                        <div>
+                          {stockMode === 'gros' ? (
+                            <>
+                              <span style={{ fontSize: '0.92rem', fontWeight: 800, color: 'var(--burgundy)', display: 'block', direction: 'ltr' }}>
+                                📦 الجملة : {formatPrice(p.price)} DA (سعر السيري الواحدة)
+                              </span>
+                              <span style={{ fontSize: '0.92rem', fontWeight: 800, color: '#4F46E5', display: 'block', direction: 'ltr' }}>
+                                👑 جملة كبيرة : {p.oldPrice ? `${formatPrice(p.oldPrice)} DA` : '0 DA'} (من {(() => {
+                                  const descParts = (p.description || '').split('|||');
+                                  try {
+                                    const meta = descParts[1] ? JSON.parse(descParts[1]) : {};
+                                    return meta.minQtySuperGros || 5;
+                                  } catch (e) { return 5; }
+                                })()} سيريات)
+                              </span>
+                            </>
+                          ) : (
+                            <>
+                              <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)', display: 'block', direction: 'ltr' }}>Achat : {p.purchasePrice ? `${formatPrice(p.purchasePrice)} DA` : 'N/A'}</span>
+                              <span style={{ fontSize: '1.15rem', fontWeight: 900, color: 'var(--burgundy)', direction: 'ltr' }}>Vente : {formatPrice(p.price)} DA</span>
+                            </>
+                          )}
+                        </div>
+                        <button onClick={() => handleOpenEdit(p)} className="btn btn-secondary" style={{ padding: '6px 12px', fontSize: '0.85rem' }}>
+                          <Edit2 size={14} /> Modifier
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                ))}
             </div>
-            </div>
-          ))}
-        </div>
-        </>
-      )}
+          </>
+        )}
       </div>
 
       {/* Canvas Color Picker from Image Modal */}
@@ -2101,7 +2236,7 @@ export default function StockTab({ products, onAddProduct, onUpdateProduct, onDe
                       const data = ctx.getImageData(x, y, 1, 1).data;
                       const hex = "#" + ((1 << 24) + (data[0] << 16) + (data[1] << 8) + data[2]).toString(16).slice(1).toUpperCase();
                       setPickerHoveredColor(hex);
-                    } catch (err) {}
+                    } catch (err) { }
                   }}
                   style={{ cursor: 'crosshair', maxWidth: '100%', height: 'auto', borderRadius: '8px', boxShadow: '0 4px 12px rgba(0,0,0,0.3)' }}
                 />
@@ -2134,173 +2269,173 @@ export default function StockTab({ products, onAddProduct, onUpdateProduct, onDe
         const quickViewProduct = activeQuickViewProduct;
         return (
           <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.65)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 9999, padding: '16px' }}>
-          <div className="hide-scrollbar" style={{ background: 'white', borderRadius: '24px', padding: '24px', maxWidth: '650px', width: '100%', maxHeight: '90vh', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '20px', boxShadow: '0 20px 40px rgba(0,0,0,0.25)', position: 'relative' }}>
-            
-            {/* Header */}
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid #E2E8F0', paddingBottom: '12px' }}>
-              <h3 style={{ fontSize: '1.25rem', fontWeight: 800, color: 'var(--burgundy-dark)', margin: 0 }}>
-                🔍 تفاصيل المنتج (Détails du Produit)
-              </h3>
-              <button type="button" onClick={() => setQuickViewProduct(null)} style={{ background: '#F1F5F9', border: 'none', cursor: 'pointer', padding: '6px', borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                <X size={20} color="#64748B" />
-              </button>
-            </div>
+            <div className="hide-scrollbar" style={{ background: 'white', borderRadius: '24px', padding: '24px', maxWidth: '650px', width: '100%', maxHeight: '90vh', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '20px', boxShadow: '0 20px 40px rgba(0,0,0,0.25)', position: 'relative' }}>
 
-            {/* Content layout */}
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1.2fr', gap: '20px' }}>
-              
-              {/* Left: Product Images */}
-              <div>
-                <div style={{ borderRadius: '16px', overflow: 'hidden', border: '1px solid #E2E8F0', height: '220px', background: '#F8FAFC' }}>
-                  <img 
-                    src={(quickViewProduct.images && quickViewProduct.images[0]) || quickViewProduct.image || ''} 
-                    alt={quickViewProduct.title} 
-                    style={{ width: '100%', height: '100%', objectFit: 'cover' }} 
-                  />
-                </div>
-                {/* Images grid if multiple */}
-                {quickViewProduct.images && quickViewProduct.images.length > 1 && (
-                  <div style={{ display: 'flex', gap: '8px', marginTop: '10px', overflowX: 'auto', paddingBottom: '4px' }}>
-                    {quickViewProduct.images.map((img, idx) => (
-                      <img 
-                        key={idx} 
-                        src={img} 
-                        alt="" 
-                        style={{ width: '50px', height: '50px', objectFit: 'cover', borderRadius: '8px', border: '1px solid #E2E8F0', flexShrink: 0 }} 
-                      />
-                    ))}
-                  </div>
-                )}
+              {/* Header */}
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid #E2E8F0', paddingBottom: '12px' }}>
+                <h3 style={{ fontSize: '1.25rem', fontWeight: 800, color: 'var(--burgundy-dark)', margin: 0 }}>
+                  🔍 تفاصيل المنتج (Détails du Produit)
+                </h3>
+                <button type="button" onClick={() => setQuickViewProduct(null)} style={{ background: '#F1F5F9', border: 'none', cursor: 'pointer', padding: '6px', borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                  <X size={20} color="#64748B" />
+                </button>
               </div>
 
-              {/* Right: Info */}
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-                <h4 style={{ fontSize: '1.15rem', fontWeight: 900, color: '#1E293B', margin: 0 }}>
-                  {quickViewProduct.title}
-                </h4>
+              {/* Content layout */}
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1.2fr', gap: '20px' }}>
 
-                <div style={{ background: '#F8FAFC', padding: '12px', borderRadius: '12px', fontSize: '0.88rem', display: 'flex', flexDirection: 'column', gap: '6px' }}>
-                  <div>🏷️ الصنف: <strong>{(() => {
-                    const cleanCat = quickViewProduct.category ? quickViewProduct.category.replace(`${stockMode}__`, '') : '';
-                    const catObj = categoriesList.find(c => c && c.id === cleanCat);
-                    return `${catObj?.icon || '📦'} ${catObj?.title || cleanCat.toUpperCase()}`;
-                  })()}</strong></div>
-                  <div>🏢 المورد: <strong>{quickViewProduct.supplier || 'N/A'}</strong></div>
-                  <div>📊 الكودبار: <strong style={{ color: '#4F46E5', fontFamily: 'monospace', letterSpacing: '0.5px' }}>{quickViewProduct.barcode || 'N/A'}</strong></div>
-                </div>
-
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
-                  <div style={{ background: '#FFF7ED', padding: '10px', borderRadius: '12px', textAlign: 'center', border: '1px solid #FED7AA' }}>
-                    <span style={{ fontSize: '0.75rem', color: '#C2410C', display: 'block', fontWeight: 700 }}>سعر البيع (Vente)</span>
-                    <strong style={{ fontSize: '1.1rem', color: 'var(--burgundy)', fontWeight: 900, direction: 'ltr', display: 'inline-block' }}>{formatPrice(quickViewProduct.price)} DA</strong>
+                {/* Left: Product Images */}
+                <div>
+                  <div style={{ borderRadius: '16px', overflow: 'hidden', border: '1px solid #E2E8F0', height: '220px', background: '#F8FAFC' }}>
+                    <img
+                      src={(quickViewProduct.images && quickViewProduct.images[0]) || quickViewProduct.image || ''}
+                      alt={quickViewProduct.title}
+                      style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                    />
                   </div>
-                  {!quickViewProduct.category?.startsWith('boutique__') && quickViewProduct.purchasePrice ? (
-                    <div style={{ background: '#F0FDF4', padding: '10px', borderRadius: '12px', textAlign: 'center', border: '1px solid #BBF7D0' }}>
-                      <span style={{ fontSize: '0.75rem', color: '#166534', display: 'block', fontWeight: 700 }}>سعر الشراء (Achat)</span>
-                      <strong style={{ fontSize: '1.1rem', color: '#15803D', fontWeight: 900, direction: 'ltr', display: 'inline-block' }}>{formatPrice(quickViewProduct.purchasePrice)} DA</strong>
-                    </div>
-                  ) : (
-                    <div style={{ background: '#F8FAFC', padding: '10px', borderRadius: '12px', textAlign: 'center', border: '1px solid #E2E8F0' }}>
-                      <span style={{ fontSize: '0.75rem', color: '#64748B', display: 'block', fontWeight: 700 }}>سعر الشراء</span>
-                      <strong style={{ fontSize: '1.1rem', color: '#475569', fontWeight: 900, direction: 'ltr', display: 'inline-block' }}>{quickViewProduct.purchasePrice ? `${formatPrice(quickViewProduct.purchasePrice)} DA` : '0 DA'}</strong>
+                  {/* Images grid if multiple */}
+                  {quickViewProduct.images && quickViewProduct.images.length > 1 && (
+                    <div style={{ display: 'flex', gap: '8px', marginTop: '10px', overflowX: 'auto', paddingBottom: '4px' }}>
+                      {quickViewProduct.images.map((img, idx) => (
+                        <img
+                          key={idx}
+                          src={img}
+                          alt=""
+                          style={{ width: '50px', height: '50px', objectFit: 'cover', borderRadius: '8px', border: '1px solid #E2E8F0', flexShrink: 0 }}
+                        />
+                      ))}
                     </div>
                   )}
                 </div>
+
+                {/* Right: Info */}
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                  <h4 style={{ fontSize: '1.15rem', fontWeight: 900, color: '#1E293B', margin: 0 }}>
+                    {quickViewProduct.title}
+                  </h4>
+
+                  <div style={{ background: '#F8FAFC', padding: '12px', borderRadius: '12px', fontSize: '0.88rem', display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                    <div>🏷️ الصنف: <strong>{(() => {
+                      const cleanCat = quickViewProduct.category ? quickViewProduct.category.replace(`${stockMode}__`, '') : '';
+                      const catObj = categoriesList.find(c => c && c.id === cleanCat);
+                      return `${catObj?.icon || '📦'} ${catObj?.title || cleanCat.toUpperCase()}`;
+                    })()}</strong></div>
+                    <div>🏢 المورد: <strong>{quickViewProduct.supplier || 'N/A'}</strong></div>
+                    <div>🏷️ SKU: <strong style={{ color: '#4F46E5', fontFamily: 'monospace', letterSpacing: '0.5px', direction: 'ltr', display: 'inline-block' }}>{quickViewProduct.sku || quickViewProduct.barcode || 'غير محدد'}</strong></div>
+                  </div>
+
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
+                    <div style={{ background: '#FFF7ED', padding: '10px', borderRadius: '12px', textAlign: 'center', border: '1px solid #FED7AA' }}>
+                      <span style={{ fontSize: '0.75rem', color: '#C2410C', display: 'block', fontWeight: 700 }}>سعر البيع (Vente)</span>
+                      <strong style={{ fontSize: '1.1rem', color: 'var(--burgundy)', fontWeight: 900, direction: 'ltr', display: 'inline-block' }}>{formatPrice(quickViewProduct.price)} DA</strong>
+                    </div>
+                    {!quickViewProduct.category?.startsWith('boutique__') && quickViewProduct.purchasePrice ? (
+                      <div style={{ background: '#F0FDF4', padding: '10px', borderRadius: '12px', textAlign: 'center', border: '1px solid #BBF7D0' }}>
+                        <span style={{ fontSize: '0.75rem', color: '#166534', display: 'block', fontWeight: 700 }}>سعر الشراء (Achat)</span>
+                        <strong style={{ fontSize: '1.1rem', color: '#15803D', fontWeight: 900, direction: 'ltr', display: 'inline-block' }}>{formatPrice(quickViewProduct.purchasePrice)} DA</strong>
+                      </div>
+                    ) : (
+                      <div style={{ background: '#F8FAFC', padding: '10px', borderRadius: '12px', textAlign: 'center', border: '1px solid #E2E8F0' }}>
+                        <span style={{ fontSize: '0.75rem', color: '#64748B', display: 'block', fontWeight: 700 }}>سعر الشراء</span>
+                        <strong style={{ fontSize: '1.1rem', color: '#475569', fontWeight: 900, direction: 'ltr', display: 'inline-block' }}>{quickViewProduct.purchasePrice ? `${formatPrice(quickViewProduct.purchasePrice)} DA` : '0 DA'}</strong>
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+              </div>
+
+              {/* Color & Sizes breakdown */}
+              <div style={{ background: '#FAF8F5', padding: '16px', borderRadius: '16px', border: '1px solid #F5EBE6' }}>
+                <h5 style={{ margin: '0 0 10px 0', fontSize: '0.92rem', fontWeight: 800, color: 'var(--burgundy-dark)', borderBottom: '1px dashed #E2E8F0', paddingBottom: '6px' }}>
+                  📊 المخزون والكميات الحالية حسب اللون والمقاس :
+                </h5>
+                {getParsedColorVariants(quickViewProduct).map((cv, cIdx) => (
+                  <div key={cIdx} style={{ marginTop: 8, borderTop: cIdx > 0 ? '1px dashed #DDD' : 'none', paddingTop: cIdx > 0 ? 8 : 0 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                      <span style={{ width: '12px', height: '12px', borderRadius: '50%', background: cv.colorHex || '#CBD5E1', display: 'inline-block', border: '1px solid #94A3B8' }} />
+                      <span style={{ fontSize: '0.88rem', fontWeight: 700, color: '#1E293B' }}>🎨 {cv.color} :</span>
+                    </div>
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 6 }}>
+                      {Object.entries(cv.stock || {}).map(([sz, qty]) => (
+                        <div key={sz} style={{ display: 'flex', alignItems: 'center', gap: '3px', background: 'white', border: '1px solid #CBD5E1', padding: '3px 6px', borderRadius: 8, fontSize: '0.8rem', fontWeight: 700 }}>
+                          <span style={{ color: 'var(--burgundy-dark)', fontWeight: 800 }}>{sz} :</span>
+                          <button
+                            type="button"
+                            onClick={() => handleQuickQtyAdjust(quickViewProduct, cIdx, sz, -1)}
+                            style={{ background: '#F1F5F9', border: '1px solid #CBD5E1', borderRadius: '4px', width: '22px', height: '22px', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', fontSize: '0.9rem', fontWeight: 900, color: '#334155' }}
+                          >-</button>
+                          <input
+                            type="number"
+                            min="0"
+                            value={qty}
+                            onChange={(e) => handleDirectStockChange(quickViewProduct, cIdx, sz, e.target.value)}
+                            style={{
+                              width: '46px',
+                              padding: '2px 2px',
+                              fontSize: '0.85rem',
+                              fontWeight: 900,
+                              textAlign: 'center',
+                              borderRadius: '6px',
+                              border: '1.5px solid #94A3B8',
+                              background: '#F8FAFC',
+                              color: qty > 0 ? '#15803D' : '#DC2626'
+                            }}
+                          />
+                          <button
+                            type="button"
+                            onClick={() => handleQuickQtyAdjust(quickViewProduct, cIdx, sz, 1)}
+                            style={{ background: '#F1F5F9', border: '1px solid #CBD5E1', borderRadius: '4px', width: '22px', height: '22px', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', fontSize: '0.9rem', fontWeight: 900, color: '#334155' }}
+                          >+</button>
+                          <span style={{ fontSize: '0.72rem', color: '#64748B' }}>قطعة</span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              {/* Description */}
+              {(() => {
+                const descParts = (quickViewProduct.description || '').split('|||');
+                const mainDesc = descParts[0] || '';
+                if (mainDesc.trim()) {
+                  return (
+                    <div style={{ borderTop: '1px solid #E2E8F0', paddingTop: '12px' }}>
+                      <h5 style={{ margin: '0 0 6px 0', fontSize: '0.88rem', fontWeight: 800, color: '#475569' }}>وصف المنتج (Description):</h5>
+                      <p style={{ margin: 0, fontSize: '0.85rem', color: '#64748B', lineHeight: '1.6', whiteSpace: 'pre-line', wordBreak: 'break-word' }}>{mainDesc}</p>
+                    </div>
+                  );
+                }
+                return null;
+              })()}
+
+              {/* Footer Buttons */}
+              <div style={{ display: 'flex', gap: '12px', borderTop: '1px solid #E2E8F0', paddingTop: '16px', justifyContent: 'flex-end' }}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setQuickViewProduct(null);
+                    handleOpenEdit(quickViewProduct);
+                  }}
+                  className="btn btn-primary"
+                  style={{ padding: '10px 20px', fontSize: '0.9rem' }}
+                >
+                  ✏️ تعديل المنتج (Modifier)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setQuickViewProduct(null)}
+                  className="btn btn-secondary"
+                  style={{ padding: '10px 20px', fontSize: '0.9rem', background: '#F1F5F9', border: 'none', color: '#475569' }}
+                >
+                  إغلاق (Fermer)
+                </button>
               </div>
 
             </div>
-
-            {/* Color & Sizes breakdown */}
-            <div style={{ background: '#FAF8F5', padding: '16px', borderRadius: '16px', border: '1px solid #F5EBE6' }}>
-              <h5 style={{ margin: '0 0 10px 0', fontSize: '0.92rem', fontWeight: 800, color: 'var(--burgundy-dark)', borderBottom: '1px dashed #E2E8F0', paddingBottom: '6px' }}>
-                📊 المخزون والكميات الحالية حسب اللون والمقاس :
-              </h5>
-              {getParsedColorVariants(quickViewProduct).map((cv, cIdx) => (
-                <div key={cIdx} style={{ marginTop: 8, borderTop: cIdx > 0 ? '1px dashed #DDD' : 'none', paddingTop: cIdx > 0 ? 8 : 0 }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                    <span style={{ width: '12px', height: '12px', borderRadius: '50%', background: cv.colorHex || '#CBD5E1', display: 'inline-block', border: '1px solid #94A3B8' }} />
-                    <span style={{ fontSize: '0.88rem', fontWeight: 700, color: '#1E293B' }}>🎨 {cv.color} :</span>
-                  </div>
-                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 6 }}>
-                    {Object.entries(cv.stock || {}).map(([sz, qty]) => (
-                      <div key={sz} style={{ display: 'flex', alignItems: 'center', gap: '3px', background: 'white', border: '1px solid #CBD5E1', padding: '3px 6px', borderRadius: 8, fontSize: '0.8rem', fontWeight: 700 }}>
-                        <span style={{ color: 'var(--burgundy-dark)', fontWeight: 800 }}>{sz} :</span>
-                        <button
-                          type="button"
-                          onClick={() => handleQuickQtyAdjust(quickViewProduct, cIdx, sz, -1)}
-                          style={{ background: '#F1F5F9', border: '1px solid #CBD5E1', borderRadius: '4px', width: '22px', height: '22px', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', fontSize: '0.9rem', fontWeight: 900, color: '#334155' }}
-                        >-</button>
-                        <input
-                          type="number"
-                          min="0"
-                          value={qty}
-                          onChange={(e) => handleDirectStockChange(quickViewProduct, cIdx, sz, e.target.value)}
-                          style={{
-                            width: '46px',
-                            padding: '2px 2px',
-                            fontSize: '0.85rem',
-                            fontWeight: 900,
-                            textAlign: 'center',
-                            borderRadius: '6px',
-                            border: '1.5px solid #94A3B8',
-                            background: '#F8FAFC',
-                            color: qty > 0 ? '#15803D' : '#DC2626'
-                          }}
-                        />
-                        <button
-                          type="button"
-                          onClick={() => handleQuickQtyAdjust(quickViewProduct, cIdx, sz, 1)}
-                          style={{ background: '#F1F5F9', border: '1px solid #CBD5E1', borderRadius: '4px', width: '22px', height: '22px', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', fontSize: '0.9rem', fontWeight: 900, color: '#334155' }}
-                        >+</button>
-                        <span style={{ fontSize: '0.72rem', color: '#64748B' }}>قطعة</span>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              ))}
-            </div>
-
-            {/* Description */}
-            {(() => {
-              const descParts = (quickViewProduct.description || '').split('|||');
-              const mainDesc = descParts[0] || '';
-              if (mainDesc.trim()) {
-                return (
-                  <div style={{ borderTop: '1px solid #E2E8F0', paddingTop: '12px' }}>
-                    <h5 style={{ margin: '0 0 6px 0', fontSize: '0.88rem', fontWeight: 800, color: '#475569' }}>وصف المنتج (Description):</h5>
-                    <p style={{ margin: 0, fontSize: '0.85rem', color: '#64748B', lineHeight: '1.6', whiteSpace: 'pre-line', wordBreak: 'break-word' }}>{mainDesc}</p>
-                  </div>
-                );
-              }
-              return null;
-            })()}
-
-            {/* Footer Buttons */}
-            <div style={{ display: 'flex', gap: '12px', borderTop: '1px solid #E2E8F0', paddingTop: '16px', justifyContent: 'flex-end' }}>
-              <button 
-                type="button" 
-                onClick={() => { 
-                  setQuickViewProduct(null); 
-                  handleOpenEdit(quickViewProduct); 
-                }} 
-                className="btn btn-primary" 
-                style={{ padding: '10px 20px', fontSize: '0.9rem' }}
-              >
-                ✏️ تعديل المنتج (Modifier)
-              </button>
-              <button 
-                type="button" 
-                onClick={() => setQuickViewProduct(null)} 
-                className="btn btn-secondary" 
-                style={{ padding: '10px 20px', fontSize: '0.9rem', background: '#F1F5F9', border: 'none', color: '#475569' }}
-              >
-                إغلاق (Fermer)
-              </button>
-            </div>
-
           </div>
-        </div>
-      );
+        );
       })()}
 
       <ConfirmModal

@@ -1071,7 +1071,8 @@ function ProductDetailPage({ product, products, categoriesList, onBack, onAddToC
       qty: quantity,
       unitPrice: effectiveUnitPrice,
       subtotal: expressSubtotal,
-      barcode: product.barcode || '',
+      sku: product.sku || product.barcode || '',
+      barcode: product.barcode || product.sku || '',
       incompleteVariant: colorMissing || sizeMissing,
       isCompleted: Boolean(expressOrderSuccess)
     });
@@ -1079,6 +1080,7 @@ function ProductDetailPage({ product, products, categoriesList, onBack, onAddToC
     onPdpContextChange,
     product?.id,
     product?.title,
+    product?.sku,
     product?.barcode,
     product?.colorVariants,
     selectedVariantIdx,
@@ -1247,7 +1249,8 @@ function ProductDetailPage({ product, products, categoriesList, onBack, onAddToC
         size: selectedSize,
         qty: quantity,
         price: effectiveUnitPrice,
-        barcode: product.barcode || ''
+        sku: product.sku || product.barcode || '',
+        barcode: product.barcode || product.sku || ''
       }];
 
       const res = await onSubmitDirectOrder({
@@ -2396,7 +2399,7 @@ export default function Storefront({ products, orders = [], settings, onPlaceOrd
       }
 
       const handlePopState = () => {
-        flushAbandonedOrderRef.current?.(false);
+        flushAbandonedOrderRef.current?.(false, true);
         productBackPushedRef.current = false;
         setActiveDetailProduct(null);
         const restoreY = savedCatalogScrollPosRef.current || 0;
@@ -2815,7 +2818,7 @@ export default function Storefront({ products, orders = [], settings, onPlaceOrd
       cartBackPushedRef.current = true;
 
       const handlePopState = () => {
-        flushAbandonedOrderRef.current?.(false);
+        flushAbandonedOrderRef.current?.(false, true);
         cartBackPushedRef.current = false;
         setIsCartOpen(false);
       };
@@ -3331,7 +3334,8 @@ export default function Storefront({ products, orders = [], settings, onPlaceOrd
         cartItemId: Date.now() + Math.random(),
         productId: product.id,
         product: product.title,
-        barcode: product.barcode || '',
+        sku: product.sku || product.barcode || '',
+        barcode: product.barcode || product.sku || '',
         image: defaultImage,
         price: product.price,
         color: defaultColor,
@@ -3406,6 +3410,7 @@ export default function Storefront({ products, orders = [], settings, onPlaceOrd
   const lastSavedDraftSigRef = useRef('');
   const pdpContextRef = useRef(null);
   const abandonedSaveInFlightRef = useRef(false);
+  const codPilotSentForDraftRef = useRef(false);
   const [pdpDraftTick, setPdpDraftTick] = useState(0);
 
   const markFormInteracted = useCallback(() => {
@@ -3450,7 +3455,8 @@ export default function Storefront({ products, orders = [], settings, onPlaceOrd
         size: item.size || 'Standard',
         qty: item.qty || 1,
         price: getCartItemPrice(item),
-        barcode: item.barcode || ''
+        sku: item.sku || item.barcode || item._productRef?.sku || item._productRef?.barcode || '',
+        barcode: item.barcode || item.sku || ''
       }));
       productTitles = draftItems.map(i => `${i.product} (x${i.qty || 1})`).join(' + ');
       subtotal = Number(cartTotal || 0);
@@ -3462,7 +3468,8 @@ export default function Storefront({ products, orders = [], settings, onPlaceOrd
         size: pdp.size,
         qty: pdp.qty,
         price: pdp.unitPrice,
-        barcode: pdp.barcode || '',
+        sku: pdp.sku || pdp.barcode || '',
+        barcode: pdp.barcode || pdp.sku || '',
         _incompleteVariant: Boolean(pdp.incompleteVariant)
       }];
       productTitles = `${pdp.productTitle} (x${pdp.qty || 1})`;
@@ -3494,7 +3501,7 @@ export default function Storefront({ products, orders = [], settings, onPlaceOrd
     };
   };
 
-  const flushAbandonedOrder = async (useKeepalive = false) => {
+  const flushAbandonedOrder = async (useKeepalive = false, sendToCodPilotOnExit = false) => {
     if (abandonedDebounceRef.current) {
       clearTimeout(abandonedDebounceRef.current);
       abandonedDebounceRef.current = null;
@@ -3513,20 +3520,42 @@ export default function Storefront({ products, orders = [], settings, onPlaceOrd
       price: snapshot.price,
       items: snapshot.items
     });
-    if (sig === lastSavedDraftSigRef.current) return null;
+
+    const currentDraftId = abandonedDraftIdRef.current;
+
+    if (sig === lastSavedDraftSigRef.current) {
+      if (sendToCodPilotOnExit && currentDraftId && !codPilotSentForDraftRef.current) {
+        codPilotSentForDraftRef.current = true;
+        await onSaveAbandonedOrder(snapshot, currentDraftId, {
+          keepalive: useKeepalive,
+          sendToCodPilot: true,
+          codpilotOnly: true
+        });
+      }
+      return null;
+    }
+
     if (abandonedSaveInFlightRef.current && !useKeepalive) return null;
 
     lastSavedDraftSigRef.current = sig;
-    const currentDraftId = abandonedDraftIdRef.current;
+    const shouldPushCodPilotNow = Boolean(sendToCodPilotOnExit && !codPilotSentForDraftRef.current);
+    if (shouldPushCodPilotNow) codPilotSentForDraftRef.current = true;
+
     abandonedSaveInFlightRef.current = true;
     try {
-      const saved = await onSaveAbandonedOrder(snapshot, currentDraftId, useKeepalive);
+      const saved = await onSaveAbandonedOrder(snapshot, currentDraftId, {
+        keepalive: useKeepalive,
+        sendToCodPilot: shouldPushCodPilotNow
+      });
       if (saved?.id && !abandonedDraftIdRef.current && !justSubmittedOrderRef.current && hasInteractedWithFormRef.current) {
         abandonedDraftIdRef.current = saved.id;
       }
       return saved;
     } catch (e) {
-      if (!useKeepalive) lastSavedDraftSigRef.current = '';
+      if (!useKeepalive) {
+        lastSavedDraftSigRef.current = '';
+        if (shouldPushCodPilotNow) codPilotSentForDraftRef.current = false;
+      }
       return null;
     } finally {
       abandonedSaveInFlightRef.current = false;
@@ -3535,10 +3564,11 @@ export default function Storefront({ products, orders = [], settings, onPlaceOrd
   flushAbandonedOrderRef.current = flushAbandonedOrder;
 
   const closeCartDrawer = () => {
-    flushAbandonedOrderRef.current?.(false);
+    flushAbandonedOrderRef.current?.(false, true);
     hasInteractedWithFormRef.current = false;
     abandonedDraftIdRef.current = null;
     lastSavedDraftSigRef.current = '';
+    codPilotSentForDraftRef.current = false;
     setIsCartOpen(false);
   };
 
@@ -3547,6 +3577,7 @@ export default function Storefront({ products, orders = [], settings, onPlaceOrd
     justSubmittedOrderRef.current = false;
     abandonedDraftIdRef.current = null;
     lastSavedDraftSigRef.current = '';
+    codPilotSentForDraftRef.current = false;
   }, [activeDetailProduct?.id]);
 
   useEffect(() => {
@@ -3586,11 +3617,11 @@ export default function Storefront({ products, orders = [], settings, onPlaceOrd
   useEffect(() => {
     const handleVisibilityChange = () => {
       if (document.visibilityState === 'hidden') {
-        flushAbandonedOrderRef.current?.(true);
+        flushAbandonedOrderRef.current?.(true, true);
       }
     };
     const handlePageHide = () => {
-      flushAbandonedOrderRef.current?.(true);
+      flushAbandonedOrderRef.current?.(true, true);
     };
     document.addEventListener('visibilitychange', handleVisibilityChange);
     window.addEventListener('pagehide', handlePageHide);
@@ -3690,6 +3721,7 @@ export default function Storefront({ products, orders = [], settings, onPlaceOrd
     hasInteractedWithFormRef.current = false;
     abandonedDraftIdRef.current = null;
     lastSavedDraftSigRef.current = '';
+    codPilotSentForDraftRef.current = false;
 
     if (clearCartAfter) {
       setOrderSuccess(true);
@@ -3714,7 +3746,8 @@ export default function Storefront({ products, orders = [], settings, onPlaceOrd
       size: item.size,
       qty: item.qty,
       price: getCartItemPrice(item),
-      barcode: item.barcode || item._productRef?.barcode || ''
+      sku: item.sku || item.barcode || item._productRef?.sku || item._productRef?.barcode || '',
+      barcode: item.barcode || item.sku || item._productRef?.barcode || ''
     }));
 
     await submitOrderWithItems({
@@ -4307,7 +4340,7 @@ export default function Storefront({ products, orders = [], settings, onPlaceOrd
               activeDetailProduct?.category === 'hot'
             )}
             onBack={() => {
-              flushAbandonedOrderRef.current?.(false);
+              flushAbandonedOrderRef.current?.(false, true);
               if (productBackPushedRef.current && window.history.state?.pyjama_modal === 'product') {
                 productBackPushedRef.current = false;
                 window.history.back();
