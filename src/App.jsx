@@ -643,7 +643,8 @@ export default function App() {
         .not('key', 'like', 'notified_%')
         .not('key', 'like', 'lock_%')
         .not('key', 'like', 'meta_%')
-        .not('key', 'like', 'groq_%');
+        .not('key', 'like', 'groq_%')
+        .not('key', 'like', 'codpilot_%');
     }
 
     const { data, error } = await settingsQuery.limit(100);
@@ -780,10 +781,14 @@ export default function App() {
   const triggerCodPilotOrderPush = async (orderId, { isAbandoned = false, forceResend = false, keepalive = false } = {}) => {
     if (!orderId) return null;
     try {
+      const headers = { 'Content-Type': 'application/json' };
+      if (forceResend || checkIsAdminPath()) {
+        headers['x-admin-token'] = import.meta.env.VITE_ADMIN_PARCEL_SECRET || 'pyjama_dz_sec_99a8b7c6d5e4f3';
+      }
       const res = await fetch('/api/codpilot?action=order', {
         method: 'POST',
         keepalive,
-        headers: { 'Content-Type': 'application/json' },
+        headers,
         body: JSON.stringify({ orderId, isAbandoned, forceResend })
       });
       const data = await res.json().catch(() => ({}));

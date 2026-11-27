@@ -42,14 +42,35 @@ export default function SettingsTab({ settings, onUpdateSettings, currentPin, on
   const [shippingSavedSuccess, setShippingSavedSuccess] = useState(false);
   const [isSyncingTracking, setIsSyncingTracking] = useState(false);
 
-  // CodPilot REST API Integration state
-  const [codpilotSubdomain, setCodpilotSubdomain] = useState(settings?.codpilot_subdomain ?? 'pyjama-dz');
-  const [codpilotApiId, setCodpilotApiId] = useState(settings?.codpilot_api_id ?? '');
-  const [codpilotApiToken, setCodpilotApiToken] = useState(settings?.codpilot_api_token ?? '');
-  const [codpilotSavedSuccess, setCodpilotSavedSuccess] = useState(false);
+  // CodPilot REST API Integration state (credentials stay server-side in Vercel Env Vars)
+  const [codpilotStatus, setCodpilotStatus] = useState({ loading: true, configured: false, subdomain: 'pyjama-dz' });
   const [isSyncingCodPilot, setIsSyncingCodPilot] = useState(false);
 
   const [isInitialized, setIsInitialized] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await fetch('/api/codpilot?action=status', {
+          headers: { 'x-admin-token': import.meta.env.VITE_ADMIN_PARCEL_SECRET || 'pyjama_dz_sec_99a8b7c6d5e4f3' }
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!cancelled) {
+          setCodpilotStatus({
+            loading: false,
+            configured: Boolean(data?.configured),
+            subdomain: data?.subdomain || 'pyjama-dz'
+          });
+        }
+      } catch {
+        if (!cancelled) {
+          setCodpilotStatus({ loading: false, configured: false, subdomain: 'pyjama-dz' });
+        }
+      }
+    })();
+    return () => { cancelled = true; };
+  }, []);
 
   useEffect(() => {
     if (settings && !isInitialized) {
@@ -68,9 +89,6 @@ export default function SettingsTab({ settings, onUpdateSettings, currentPin, on
       if (settings.yalidine_api_id !== undefined) setYalidineApiId(settings.yalidine_api_id ?? '');
       if (settings.yalidine_api_token !== undefined) setYalidineApiToken(settings.yalidine_api_token ?? '');
       if (settings.zr_express_api_key !== undefined || settings.zr_express_token !== undefined) setZrExpressApiKey(settings.zr_express_api_key ?? settings.zr_express_token ?? '');
-      if (settings.codpilot_subdomain !== undefined) setCodpilotSubdomain(settings.codpilot_subdomain ?? 'pyjama-dz');
-      if (settings.codpilot_api_id !== undefined) setCodpilotApiId(settings.codpilot_api_id ?? '');
-      if (settings.codpilot_api_token !== undefined) setCodpilotApiToken(settings.codpilot_api_token ?? '');
       setIsInitialized(true);
     }
   }, [settings, isInitialized]);
@@ -139,22 +157,10 @@ export default function SettingsTab({ settings, onUpdateSettings, currentPin, on
     setTimeout(() => setCashierSuccess(false), 3000);
   };
 
-  const handleSaveCodPilot = (e) => {
-    e.preventDefault();
-    onUpdateSettings({
-      ...settings,
-      codpilot_subdomain: (codpilotSubdomain || 'pyjama-dz').trim().replace(/\.codpilot\.net.*$/i, ''),
-      codpilot_api_id: codpilotApiId.trim(),
-      codpilot_api_token: codpilotApiToken.trim()
-    });
-    setCodpilotSavedSuccess(true);
-    setTimeout(() => setCodpilotSavedSuccess(false), 3000);
-  };
-
   const handleManualSyncCodPilot = async () => {
     setIsSyncingCodPilot(true);
     try {
-      const res = await fetch('/api/codpilot-sync', {
+      const res = await fetch('/api/codpilot?action=sync', {
         headers: { 'x-admin-token': import.meta.env.VITE_ADMIN_PARCEL_SECRET || 'pyjama_dz_sec_99a8b7c6d5e4f3' }
       });
       const data = await res.json();
@@ -454,48 +460,31 @@ export default function SettingsTab({ settings, onUpdateSettings, currentPin, on
           </button>
         </div>
 
-        <form onSubmit={handleSaveCodPilot} style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '16px' }}>
-            <div className="form-group" style={{ margin: 0 }}>
-              <label className="form-label" style={{ fontSize: '0.85rem' }}>CodPilot Subdomain *</label>
-              <input
-                type="text"
-                value={codpilotSubdomain}
-                onChange={(e) => setCodpilotSubdomain(e.target.value)}
-                className="form-input"
-                placeholder="pyjama-dz"
-                style={{ direction: 'ltr' }}
-              />
-            </div>
-            <div className="form-group" style={{ margin: 0 }}>
-              <label className="form-label" style={{ fontSize: '0.85rem' }}>API ID (Channel Key) *</label>
-              <input
-                type="text"
-                value={codpilotApiId}
-                onChange={(e) => setCodpilotApiId(e.target.value)}
-                className="form-input"
-                placeholder="Ex: S5VLCNVV"
-                style={{ direction: 'ltr' }}
-              />
-            </div>
-            <div className="form-group" style={{ margin: 0 }}>
-              <label className="form-label" style={{ fontSize: '0.85rem' }}>API Token (Bearer) *</label>
-              <input
-                type="password"
-                value={codpilotApiToken}
-                onChange={(e) => setCodpilotApiToken(e.target.value)}
-                className="form-input"
-                placeholder="أدخل التوكن أو اتركه يستخدم متغير البيئة"
-                style={{ direction: 'ltr' }}
-              />
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+            <span style={{
+              background: codpilotStatus.configured ? '#ECFDF5' : '#FEF2F2',
+              color: codpilotStatus.configured ? '#047857' : '#B91C1C',
+              border: `1px solid ${codpilotStatus.configured ? '#A7F3D0' : '#FECACA'}`,
+              padding: '6px 12px',
+              borderRadius: '10px',
+              fontSize: '0.85rem',
+              fontWeight: 800
+            }}>
+              {codpilotStatus.loading
+                ? '⏳ جاري التحقق من حالة الربط...'
+                : (codpilotStatus.configured
+                    ? `✅ مربوط وآمن (${codpilotStatus.subdomain}.codpilot.net)`
+                    : '⚠️ متغيرات البيئة في Vercel غير مضبوطة بعد')}
+            </span>
+          </div>
+          <div style={{ background: '#F8FAFC', border: '1px solid #E2E8F0', borderRadius: '10px', padding: '12px 14px', fontSize: '0.84rem', color: '#475569', lineHeight: 1.6 }}>
+            🔒 لحماية متجرك، مفاتيح CodPilot ما تتخزنش في قاعدة البيانات العامة ولا في المتصفح — لازم تتحفظ مشفرة على السيرفر داخل <strong>Vercel ⬅ Settings ⬅ Environment Variables</strong>:
+            <div style={{ marginTop: '6px', direction: 'ltr', textAlign: 'left', fontFamily: 'monospace', fontSize: '0.8rem', color: '#334155', fontWeight: 700 }}>
+              CODPILOT_SUBDOMAIN • CODPILOT_API_ID • CODPILOT_API_TOKEN
             </div>
           </div>
-
-          <button type="submit" className="btn btn-primary" style={{ justifyContent: 'center', padding: '12px 24px', width: 'fit-content' }}>
-            <Save size={16} />
-            <span>{codpilotSavedSuccess ? '✅ تم حفظ مفاتيح CodPilot بنجاح !' : '💾 حفظ إعدادات CodPilot'}</span>
-          </button>
-        </form>
+        </div>
       </div>
 
       {/* Shipping Automations & API Credentials Card */}

@@ -1,6 +1,7 @@
 import orderHandler from '../lib/codpilot/orderHandler.js';
 import syncHandler from '../lib/codpilot/syncHandler.js';
 import productsCacheHandler from '../lib/codpilot/productsCacheHandler.js';
+import { applyCorsHeaders, isAuthorizedAdminOrCron, getCodPilotConfig } from '../lib/codpilot/helpers.js';
 
 export default async function handler(req, res) {
   const rawAction = String(req.query?.action || '').trim().toLowerCase();
@@ -11,6 +12,20 @@ export default async function handler(req, res) {
   }
 
   res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0');
+
+  if (action === 'status') {
+    applyCorsHeaders(req, res);
+    if (req.method === 'OPTIONS') return res.status(200).end();
+    if (!isAuthorizedAdminOrCron(req)) {
+      return res.status(401).json({ success: false, error: 'Unauthorized' });
+    }
+    const cfg = await getCodPilotConfig();
+    return res.status(200).json({
+      success: true,
+      configured: Boolean(cfg.apiToken && cfg.apiId && cfg.subdomain),
+      subdomain: cfg.subdomain
+    });
+  }
 
   if (action === 'order' || action === 'create-order') {
     return orderHandler(req, res);
