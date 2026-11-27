@@ -395,7 +395,7 @@ export default function App() {
 
     if (table === 'products' && !isAdmin && !isLocalHost && !hasRecentLocalMutation) {
       try {
-        const edgeRes = await fetch('/api/products-cache');
+        const edgeRes = await fetch('/api/codpilot?action=products-cache');
         if (edgeRes.ok) {
           const edgeData = await edgeRes.json();
           if (Array.isArray(edgeData)) {
@@ -780,7 +780,7 @@ export default function App() {
   const triggerCodPilotOrderPush = async (orderId, { isAbandoned = false, forceResend = false, keepalive = false } = {}) => {
     if (!orderId) return null;
     try {
-      const res = await fetch('/api/codpilot-order', {
+      const res = await fetch('/api/codpilot?action=order', {
         method: 'POST',
         keepalive,
         headers: { 'Content-Type': 'application/json' },
@@ -817,7 +817,7 @@ export default function App() {
   const handleSyncCodPilot = async ({ silent = false } = {}) => {
     try {
       const secretToken = import.meta.env.VITE_ADMIN_PARCEL_SECRET || 'pyjama_dz_sec_99a8b7c6d5e4f3';
-      const res = await fetch('/api/codpilot-sync', {
+      const res = await fetch('/api/codpilot?action=sync', {
         method: 'GET',
         headers: { 'x-admin-token': secretToken }
       });

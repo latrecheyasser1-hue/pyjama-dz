@@ -14,13 +14,25 @@
   ],
   "rewrites": [
     {
+      "source": "/api/codpilot-order",
+      "destination": "/api/codpilot?action=order"
+    },
+    {
+      "source": "/api/codpilot-sync",
+      "destination": "/api/codpilot?action=sync"
+    },
+    {
+      "source": "/api/products-cache",
+      "destination": "/api/codpilot?action=products-cache"
+    },
+    {
       "source": "/((?!api/.*).*)",
       "destination": "/index.html"
     }
   ],
   "headers": [
     {
-      "source": "/((?!assets/.*|api/products-cache|.*\\.(?:webp|png|jpg|jpeg|svg|ico|woff2)).*)",
+      "source": "/((?!assets/.*|api/products-cache|api/codpilot|.*\\.(?:webp|png|jpg|jpeg|svg|ico|woff2)).*)",
       "headers": [
         {
           "key": "Cache-Control",
@@ -69,7 +81,7 @@
       "schedule": "0 10 * * *"
     },
     {
-      "path": "/api/codpilot-sync",
+      "path": "/api/codpilot?action=sync",
       "schedule": "0 21 * * *"
     }
   ]

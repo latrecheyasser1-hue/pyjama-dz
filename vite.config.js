@@ -14,8 +14,10 @@ function localCodPilotApiPlugin(env) {
       });
 
       const localRoutes = {
-        '/api/codpilot-order': 'api/codpilot-order.js',
-        '/api/codpilot-sync': 'api/codpilot-sync.js'
+        '/api/codpilot': 'api/codpilot.js',
+        '/api/codpilot-order': 'lib/codpilot/orderHandler.js',
+        '/api/codpilot-sync': 'lib/codpilot/syncHandler.js',
+        '/api/products-cache': 'lib/codpilot/productsCacheHandler.js'
       };
 
       server.middlewares.use(async (req, res, next) => {
