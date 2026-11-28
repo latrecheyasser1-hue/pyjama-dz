@@ -4,6 +4,7 @@ import { Tag, Plus, Trash2, Edit2, Check, X, ShieldAlert, Image as ImageIcon, Up
 import { DEFAULT_CATEGORIES } from '../../data/mockData';
 import ConfirmModal from './ConfirmModal';
 import { showToast } from '../../utils/toast';
+import { IMAGE_FILE_ACCEPT, isSupportedImageFile, prepareImageForUpload } from '../../utils/imageUpload';
 
 export default function CategoriesTab({ settings, onUpdateSettings, products = [], setActiveTab }) {
   const [deleteModal, setDeleteModal] = useState({ isOpen: false, targetIndex: null, targetTitle: '' });
@@ -58,67 +59,44 @@ export default function CategoriesTab({ settings, onUpdateSettings, products = [
       .replace(/\s+/g, '-') || 'cat-' + Math.floor(Math.random() * 1000);
   };
 
-  // High-Definition Intelligent Canvas Image Compressor
-  const handleImageFileUpload = (e, isEdit = false) => {
-    const file = e.target.files?.[0];
+  // High-Definition Intelligent Canvas Image Compressor & iPhone HEIC support
+  const handleImageFileUpload = async (e, isEdit = false) => {
+    const input = e.target;
+    const file = input?.files?.[0];
     if (!file) return;
 
-    if (!file.type.startsWith('image/')) {
-      showToast('⚠️ يرجى اختيار ملف صورة صالح (JPG, PNG, WebP...)', 'warning');
-      return;
+    try {
+      if (!(await isSupportedImageFile(file))) {
+        showToast('⚠️ يرجى اختيار ملف صورة صالح (JPG, PNG, WebP, HEIC...)', 'warning');
+        return;
+      }
+
+      const { dataUrl: compressed } = await prepareImageForUpload(file, {
+        maxSize: 800,
+        preferredMime: 'image/webp',
+        quality: 0.85,
+        onHeicConverting: () => showToast('⏳ جاري تحويل صورة الآيفون (HEIC) تلقائياً...', 'info', 4000)
+      });
+
+      if (isEdit) {
+        setEditImage(compressed);
+      } else {
+        setNewImage(compressed);
+      }
+
+      uploadImageToR2(compressed, 'categories').then(finalUrl => {
+        if (finalUrl && finalUrl !== compressed) {
+          if (isEdit) setEditImage(finalUrl);
+          else setNewImage(finalUrl);
+        }
+      }).catch(() => {});
+      showToast('✅ تم ضغط الصورة وحفظها بدقة عالية HD وبحجم خفيف جداً!', 'success');
+    } catch (err) {
+      console.error('Category image upload failed:', err);
+      showToast('❌ تعذرت قراءة هذه الصورة، يرجى المحاولة بصورة أخرى', 'error');
+    } finally {
+      if (input) input.value = '';
     }
-
-    const reader = new FileReader();
-    reader.onload = (event) => {
-      const img = new Image();
-      img.onload = () => {
-        const canvas = document.createElement('canvas');
-        const MAX_SIZE = 800; // Perfect crisp resolution for 1:1 category squares
-        let width = img.width;
-        let height = img.height;
-
-        if (width > height) {
-          if (width > MAX_SIZE) {
-            height *= MAX_SIZE / width;
-            width = MAX_SIZE;
-          }
-        } else {
-          if (height > MAX_SIZE) {
-            width *= MAX_SIZE / height;
-            height = MAX_SIZE;
-          }
-        }
-
-        canvas.width = Math.round(width);
-        canvas.height = Math.round(height);
-        const ctx = canvas.getContext('2d');
-        ctx.imageSmoothingEnabled = true;
-        ctx.imageSmoothingQuality = 'high';
-        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-
-        // Compress to WebP / JPEG 85% for ultra light size (~60KB) with crystal clear HD sharpness
-        let compressed = canvas.toDataURL('image/webp', 0.85);
-        if (!compressed.startsWith('data:image/webp')) {
-          compressed = canvas.toDataURL('image/jpeg', 0.85);
-        }
-
-        if (isEdit) {
-          setEditImage(compressed);
-        } else {
-          setNewImage(compressed);
-        }
-
-        uploadImageToR2(compressed, 'categories').then(finalUrl => {
-          if (finalUrl && finalUrl !== compressed) {
-            if (isEdit) setEditImage(finalUrl);
-            else setNewImage(finalUrl);
-          }
-        }).catch(() => {});
-        showToast('✅ تم ضغط الصورة وحفظها بدقة عالية HD وبحجم خفيف جداً!', 'success');
-      };
-      img.src = event.target?.result;
-    };
-    reader.readAsDataURL(file);
   };
 
   const handleAddCategory = (e) => {
@@ -323,7 +301,7 @@ export default function CategoriesTab({ settings, onUpdateSettings, products = [
                     <Upload size={18} /> {newImage ? 'تغيير صورة القسم' : 'رفع صورة من الهاتف أو الحاسوب'}
                     <input
                       type="file"
-                      accept="image/*"
+                      accept={IMAGE_FILE_ACCEPT}
                       onChange={(e) => handleImageFileUpload(e, false)}
                       style={{ display: 'none' }}
                     />
@@ -444,7 +422,7 @@ export default function CategoriesTab({ settings, onUpdateSettings, products = [
                           <Upload size={14} /> {editImage ? 'تغيير صورة القسم' : 'رفع صورة من الجهاز'}
                           <input
                             type="file"
-                            accept="image/*"
+                            accept={IMAGE_FILE_ACCEPT}
                             onChange={(e) => handleImageFileUpload(e, true)}
                             style={{ display: 'none' }}
                           />

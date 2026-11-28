@@ -18,6 +18,7 @@ import VirtualTryOnModal from './VirtualTryOnModal';
 import { getCurrentCustomer, setCustomerSession, fetchCustomerProfile, saveCustomerWishlist, fetchCustomerWishlist } from '../services/customerService';
 import { useUser, useClerk } from '@clerk/clerk-react';
 import { formatPrice } from '../utils/formatUtils';
+import { IMAGE_FILE_ACCEPT, isSupportedImageFile, prepareImageForUpload } from '../utils/imageUpload';
 const findCategoryMatch = (prodCategory, categoriesList) => {
   if (!prodCategory || !Array.isArray(categoriesList)) return null;
   const pCat = String(prodCategory).toLowerCase().trim();
@@ -983,15 +984,25 @@ function ProductDetailPage({ product, products, categoriesList, onBack, onAddToC
   const cameraInputRef = useRef(null);
   const galleryInputRef = useRef(null);
 
-  const handleTryOnFileSelected = (file) => {
+  const handleTryOnFileSelected = async (file) => {
     if (!file) return;
-    const reader = new FileReader();
-    reader.onload = (e) => {
-      const dataUri = e.target.result;
+    try {
+      if (!(await isSupportedImageFile(file))) {
+        showToast('⚠️ يرجى اختيار ملف صورة صالح', 'warning');
+        return;
+      }
+      const { dataUrl: dataUri } = await prepareImageForUpload(file, {
+        maxSize: 1200,
+        preferredMime: 'image/jpeg',
+        quality: 0.88,
+        onHeicConverting: () => showToast('⏳ جاري تحويل صورة الآيفون تلقائياً...', 'info', 4000)
+      });
       setTryOnImage(dataUri);
       setIsTryOnOpen(true);
-    };
-    reader.readAsDataURL(file);
+    } catch (err) {
+      console.error('Try-On storefront image load failed:', err);
+      showToast('❌ تعذرت قراءة هذه الصورة، يرجى المحاولة بصورة أخرى', 'error');
+    }
   };
 
   const [selectedVariantIdx, setSelectedVariantIdx] = useState(null);
@@ -1966,7 +1977,7 @@ function ProductDetailPage({ product, products, categoriesList, onBack, onAddToC
                 <input 
                   ref={cameraInputRef}
                   type="file"
-                  accept="image/*"
+                  accept={IMAGE_FILE_ACCEPT}
                   capture="user"
                   style={{ display: 'none' }}
                   onChange={(e) => {
@@ -1977,7 +1988,7 @@ function ProductDetailPage({ product, products, categoriesList, onBack, onAddToC
                 <input 
                   ref={galleryInputRef}
                   type="file"
-                  accept="image/*"
+                  accept={IMAGE_FILE_ACCEPT}
                   style={{ display: 'none' }}
                   onChange={(e) => {
                     handleTryOnFileSelected(e.target.files?.[0]);

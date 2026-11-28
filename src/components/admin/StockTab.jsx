@@ -7,6 +7,7 @@ import { formatPrice } from '../../utils/formatUtils';
 import { buildCodPilotVariantSku, extractExportableColorVariants } from '../../utils/codpilotSku';
 import { supabase } from '../../lib/supabaseClient';
 import { uploadImageToR2 } from '../../services/imageService';
+import { IMAGE_FILE_ACCEPT, isSupportedImageFile, prepareImageForUpload } from '../../utils/imageUpload';
 
 export const isProductHiddenFromStore = (product) => {
   if (!product) return false;
@@ -516,49 +517,42 @@ export default function StockTab({ products, onAddProduct, onUpdateProduct, onDe
     setColorVariants(prev => prev.map((item, i) => i === index ? { ...item, image: newImgUrl } : item));
   };
 
-  const handleVariantImageUpload = (index, e) => {
-    const file = e.target.files[0];
+  const handleVariantImageUpload = async (index, e) => {
+    const input = e.target;
+    const file = input?.files?.[0];
     if (!file) return;
-    const reader = new FileReader();
-    reader.onloadend = () => {
-      const img = new Image();
-      img.onload = () => {
-        const canvas = document.createElement('canvas');
-        let width = img.width;
-        let height = img.height;
-        const MAX_SIZE = 1200; // 1200px max dimension for ultra-sharp HD display on Retina & 4K mobile screens
-        if (width > height && width > MAX_SIZE) {
-          height *= MAX_SIZE / width;
-          width = MAX_SIZE;
-        } else if (height > MAX_SIZE) {
-          width *= MAX_SIZE / height;
-          height = MAX_SIZE;
-        }
-        canvas.width = width;
-        canvas.height = height;
-        const ctx = canvas.getContext('2d');
-        ctx.imageSmoothingEnabled = true;
-        ctx.imageSmoothingQuality = 'high';
-        ctx.drawImage(img, 0, 0, width, height);
 
-        // Export to WebP format for 80% lighter file size with HD crystal-clear clarity
-        let compressedBase64 = canvas.toDataURL('image/webp', 0.85);
-        if (!compressedBase64.startsWith('data:image/webp')) {
-          compressedBase64 = canvas.toDataURL('image/jpeg', 0.85);
-        }
+    try {
+      if (!(await isSupportedImageFile(file))) {
+        showToast('⚠️ يرجى اختيار ملف صورة صالح (JPG, PNG, WebP, HEIC...)', 'warning');
+        return;
+      }
 
-        setImages(prev => prev.includes(compressedBase64) ? prev : [...prev, compressedBase64]);
-        handleColorImageChange(index, compressedBase64);
-        uploadImageToR2(compressedBase64, 'products').then(finalUrl => {
-          if (finalUrl && finalUrl !== compressedBase64) {
-            setImages(prev => prev.map(item => item === compressedBase64 ? finalUrl : item));
-            handleColorImageChange(index, finalUrl);
-          }
-        }).catch(() => { });
-      };
-      img.src = reader.result;
-    };
-    reader.readAsDataURL(file);
+      const { dataUrl: compressedBase64, wasHeicConverted } = await prepareImageForUpload(file, {
+        maxSize: 1200,
+        preferredMime: 'image/webp',
+        quality: 0.85,
+        onHeicConverting: () => showToast('⏳ جاري تحويل صورة الآيفون (HEIC) تلقائياً...', 'info', 4000)
+      });
+
+      setImages(prev => prev.includes(compressedBase64) ? prev : [...prev, compressedBase64]);
+      handleColorImageChange(index, compressedBase64);
+      if (wasHeicConverted) {
+        showToast('✅ تم تحويل صورة الآيفون (HEIC) وضغطها بنجاح!', 'success');
+      }
+
+      uploadImageToR2(compressedBase64, 'products').then(finalUrl => {
+        if (finalUrl && finalUrl !== compressedBase64) {
+          setImages(prev => prev.map(item => item === compressedBase64 ? finalUrl : item));
+          handleColorImageChange(index, finalUrl);
+        }
+      }).catch(() => { });
+    } catch (err) {
+      console.error('Variant image upload failed:', err);
+      showToast('❌ تعذرت قراءة هذه الصورة، يرجى المحاولة بصورة أخرى', 'error');
+    } finally {
+      if (input) input.value = '';
+    }
   };
 
   const openImageColorPicker = (index) => {
@@ -1480,7 +1474,7 @@ export default function StockTab({ products, onAddProduct, onUpdateProduct, onDe
                               )}
                               <label style={{ fontSize: '0.72rem', color: 'var(--burgundy)', fontWeight: 700, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '2px' }}>
                                 <Upload size={12} /> رفع صورة للون
-                                <input type="file" accept="image/*" style={{ display: 'none' }} onChange={(e) => handleVariantImageUpload(cIndex, e)} />
+                                <input type="file" accept={IMAGE_FILE_ACCEPT} style={{ display: 'none' }} onChange={(e) => handleVariantImageUpload(cIndex, e)} />
                               </label>
                             </div>
                           </div>
@@ -1694,7 +1688,7 @@ export default function StockTab({ products, onAddProduct, onUpdateProduct, onDe
                             )}
                             <label style={{ fontSize: '0.72rem', color: 'var(--burgundy)', fontWeight: 700, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '2px' }}>
                               <Upload size={12} /> رفع صورة
-                              <input type="file" accept="image/*" style={{ display: 'none' }} onChange={(e) => handleVariantImageUpload(cIndex, e)} />
+                              <input type="file" accept={IMAGE_FILE_ACCEPT} style={{ display: 'none' }} onChange={(e) => handleVariantImageUpload(cIndex, e)} />
                             </label>
                           </div>
                         </div>

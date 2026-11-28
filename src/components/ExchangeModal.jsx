@@ -6,6 +6,7 @@ import {
 } from 'lucide-react';
 import { supabase } from '../lib/supabaseClient';
 import { INITIAL_PRODUCTS } from '../data/mockData';
+import { IMAGE_FILE_ACCEPT, isSupportedImageFile, prepareImageForUpload } from '../utils/imageUpload';
 
 export default function ExchangeModal({ 
   isOpen, 
@@ -141,39 +142,32 @@ export default function ExchangeModal({
     }
   };
 
-  // Handle Photo Upload with Compression
-  const handlePhotoSelect = (e) => {
-    const file = e.target.files?.[0];
+  // Handle Photo Upload with Compression & iPhone HEIC support
+  const handlePhotoSelect = async (e) => {
+    const input = e.target;
+    const file = input?.files?.[0];
     if (!file) return;
 
-    const reader = new FileReader();
-    reader.onload = (event) => {
-      const img = new Image();
-      img.onload = () => {
-        const canvas = document.createElement('canvas');
-        let width = img.width;
-        let height = img.height;
-        const maxDim = 1000;
-        if (width > maxDim || height > maxDim) {
-          if (width > height) {
-            height = Math.round((height * maxDim) / width);
-            width = maxDim;
-          } else {
-            width = Math.round((width * maxDim) / height);
-            height = maxDim;
-          }
-        }
-        canvas.width = width;
-        canvas.height = height;
-        const ctx = canvas.getContext('2d');
-        ctx.drawImage(img, 0, 0, width, height);
-        const compressedBase64 = canvas.toDataURL('image/jpeg', 0.82);
-        setPhotoPreview(compressedBase64);
-        setProductPhoto(compressedBase64);
-      };
-      img.src = event.target.result;
-    };
-    reader.readAsDataURL(file);
+    try {
+      if (!(await isSupportedImageFile(file))) {
+        showToast?.('⚠️ يرجى اختيار ملف صورة صالح', 'warning');
+        return;
+      }
+
+      const { dataUrl: compressedBase64 } = await prepareImageForUpload(file, {
+        maxSize: 1000,
+        preferredMime: 'image/jpeg',
+        quality: 0.82,
+        onHeicConverting: () => showToast?.('⏳ جاري تحويل صورة الآيفون تلقائياً...', 'info', 4000)
+      });
+      setPhotoPreview(compressedBase64);
+      setProductPhoto(compressedBase64);
+    } catch (err) {
+      console.error('Exchange photo upload failed:', err);
+      showToast?.('❌ تعذرت قراءة هذه الصورة، يرجى المحاولة بصورة أخرى', 'error');
+    } finally {
+      if (input) input.value = '';
+    }
   };
 
   // Reset verification whenever key order identifiers change
@@ -1460,7 +1454,7 @@ export default function ExchangeModal({
                       </label>
                       <input 
                         type="file"
-                        accept="image/*"
+                        accept={IMAGE_FILE_ACCEPT}
                         ref={fileInputRef}
                         onChange={handlePhotoSelect}
                         style={{ display: 'none' }}

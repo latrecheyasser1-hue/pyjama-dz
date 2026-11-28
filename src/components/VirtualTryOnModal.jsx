@@ -2,6 +2,7 @@ import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { X, Image as ImageIcon, RefreshCw, ShoppingBag, Sparkles, Camera, Check } from 'lucide-react';
 import { calculateRecommendedSize } from '../utils/sizeAdvisor';
+import { IMAGE_FILE_ACCEPT, isSupportedImageFile, prepareImageForUpload } from '../utils/imageUpload';
 
 export default function VirtualTryOnModal({
   isOpen,
@@ -124,25 +125,32 @@ export default function VirtualTryOnModal({
     }
   };
 
-  // Handle image selected from gallery or native camera app
-  const handleFileSelected = (e) => {
-    const file = e.target.files?.[0];
+  // Handle image selected from gallery or native camera app (including iPhone HEIC)
+  const handleFileSelected = async (e) => {
+    const input = e.target;
+    const file = input?.files?.[0];
     if (!file) return;
 
-    if (!file.type.startsWith('image/')) {
-      setErrorMessage('يرجى اختيار ملف صورة صالح');
-      return;
-    }
+    try {
+      if (!(await isSupportedImageFile(file))) {
+        setErrorMessage('يرجى اختيار ملف صورة صالح');
+        return;
+      }
 
-    const reader = new FileReader();
-    reader.onload = (event) => {
-      const dataUri = event.target.result;
+      const { dataUrl: dataUri } = await prepareImageForUpload(file, {
+        maxSize: 1200,
+        preferredMime: 'image/jpeg',
+        quality: 0.88
+      });
       setCustomerImage(dataUri);
       setErrorMessage(null);
       handleRunTryOn(currentColorIdx, dataUri);
-    };
-    reader.readAsDataURL(file);
-    e.target.value = '';
+    } catch (err) {
+      console.error('Try-On file load failed:', err);
+      setErrorMessage('تعذرت قراءة الصورة المختارة، يرجى تجربة صورة أخرى');
+    } finally {
+      if (input) input.value = '';
+    }
   };
 
   // Add to cart with recommended size
@@ -252,7 +260,7 @@ export default function VirtualTryOnModal({
       <input 
         ref={nativeCameraInputRef}
         type="file" 
-        accept="image/*" 
+        accept={IMAGE_FILE_ACCEPT} 
         capture="user"
         style={{ display: 'none' }}
         onChange={handleFileSelected}
@@ -262,7 +270,7 @@ export default function VirtualTryOnModal({
       <input 
         ref={galleryInputRef}
         type="file" 
-        accept="image/*" 
+        accept={IMAGE_FILE_ACCEPT} 
         style={{ display: 'none' }}
         onChange={handleFileSelected}
       />
