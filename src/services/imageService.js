@@ -1,41 +1,54 @@
 /**
  * Cloudflare R2 Image Upload Service
- * Automatically converts and uploads client images directly to Cloudflare R2
- * Returns high-speed CDN URLs and falls back gracefully if network fails.
+ * Automatically uploads client-compressed images directly to Cloudflare R2
+ * Deduplicates concurrent/repeated uploads of the same base64 payload.
  */
 
 const ADMIN_TOKEN = import.meta.env.VITE_ADMIN_PARCEL_SECRET || 'pyjama_dz_sec_99a8b7c6d5e4f3';
+const uploadPromiseCache = new Map();
 
-export const uploadImageToR2 = async (base64Data, folder = 'products') => {
+export const isHostedImageUrl = (val) =>
+  typeof val === 'string' && (val.startsWith('http://') || val.startsWith('https://'));
+
+export const uploadImageToR2 = async (base64Data, folder = 'products', { strict = false } = {}) => {
   if (!base64Data || typeof base64Data !== 'string') return base64Data;
-  
-  // Already a hosted CDN or external URL
-  if (base64Data.startsWith('http://') || base64Data.startsWith('https://')) {
+
+  if (isHostedImageUrl(base64Data)) {
     return base64Data;
   }
 
-  try {
-    const res = await fetch('/api/product-image', {
-      method: 'POST',
-      headers: { 
-        'Content-Type': 'application/json',
-        'x-admin-token': ADMIN_TOKEN
-      },
-      body: JSON.stringify({ image: base64Data, folder })
-    });
-
-    if (!res.ok) {
-      throw new Error(`Upload failed with status ${res.status}`);
-    }
-
-    const data = await res.json();
-    if (data.success && data.url) {
-      return data.url;
-    }
-  } catch (err) {
-    console.warn('Cloudflare R2 upload fallback:', err.message);
+  const cacheKey = `${folder}:${base64Data.length}:${base64Data.slice(0, 64)}:${base64Data.slice(-64)}`;
+  if (uploadPromiseCache.has(cacheKey)) {
+    return uploadPromiseCache.get(cacheKey);
   }
 
-  // Graceful fallback to local base64 if offline/error
-  return base64Data;
+  const task = (async () => {
+    try {
+      const res = await fetch('/api/product-image', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-admin-token': ADMIN_TOKEN
+        },
+        body: JSON.stringify({ image: base64Data, folder })
+      });
+
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data?.success || !data?.url) {
+        throw new Error(data?.error || `Upload failed with status ${res.status}`);
+      }
+
+      return data.url;
+    } catch (err) {
+      uploadPromiseCache.delete(cacheKey);
+      console.warn('Cloudflare R2 upload error:', err.message);
+      if (strict) {
+        throw err;
+      }
+      return base64Data;
+    }
+  })();
+
+  uploadPromiseCache.set(cacheKey, task);
+  return task;
 };

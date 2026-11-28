@@ -161,19 +161,23 @@ function extractCleanPhonesList(...sources) {
 async function getSequentialOrderNum(targetOrder) {
   if (!targetOrder || !targetOrder.id) return "346";
   try {
-    const url = `${SUPABASE_URL}/rest/v1/orders?select=id,status,product,created_at&order=created_at.asc`;
+    const createdFilter = targetOrder.created_at
+      ? `&created_at=lte.${encodeURIComponent(targetOrder.created_at)}`
+      : '';
+    const url = `${SUPABASE_URL}/rest/v1/orders?select=id&status=neq.account${createdFilter}&limit=1`;
     const res = await fetch(url, {
+      method: 'HEAD',
       headers: {
         'apikey': SUPABASE_KEY,
-        'Authorization': `Bearer ${SUPABASE_KEY}`
+        'Authorization': `Bearer ${SUPABASE_KEY}`,
+        'Prefer': 'count=exact'
       }
     });
-    const rawOrders = await res.json();
-    if (Array.isArray(rawOrders)) {
-      const realOrders = rawOrders.filter(o => o.status !== 'account' && !String(o.product || '').includes('_CUSTOMER_ACCOUNT_'));
-      const idx = realOrders.findIndex(o => o.id === targetOrder.id);
-      if (idx !== -1) return String(idx + 1);
-      return String(realOrders.length);
+    const contentRange = res.headers.get('content-range') || '';
+    const totalMatch = contentRange.split('/')[1];
+    const parsedTotal = parseInt(totalMatch, 10);
+    if (!isNaN(parsedTotal) && parsedTotal > 0) {
+      return String(parsedTotal);
     }
   } catch (err) {
     console.error('Error computing order number:', err);
@@ -221,9 +225,16 @@ async function getStoreSettings() {
   }
 }
 
+let _cachedRetailProducts = null;
+let _cachedRetailProductsTime = 0;
+
 async function getAllProducts() {
+  const now = Date.now();
+  if (_cachedRetailProducts && (now - _cachedRetailProductsTime < 60000)) {
+    return _cachedRetailProducts;
+  }
   try {
-    const url = `${SUPABASE_URL}/rest/v1/products?select=*&order=created_at.desc`;
+    const url = `${SUPABASE_URL}/rest/v1/products?select=id,title,category,price,oldPrice,images,barcode,description,colorVariants&order=created_at.desc`;
     const res = await fetch(url, {
       headers: {
         'apikey': SUPABASE_KEY,
@@ -232,13 +243,15 @@ async function getAllProducts() {
     });
     const data = await res.json();
     if (Array.isArray(data)) {
-      // Filter strictly for retail/delivery products (exclude wholesale gros__ and boutique__ clones)
-      return data.filter(p => !p.category?.startsWith('gros__') && !p.category?.startsWith('boutique__'));
+      const filtered = data.filter(p => !p.category?.startsWith('gros__') && !p.category?.startsWith('boutique__'));
+      _cachedRetailProducts = filtered;
+      _cachedRetailProductsTime = now;
+      return filtered;
     }
-    return [];
+    return _cachedRetailProducts || [];
   } catch (err) {
     console.error('Error fetching products from Supabase:', err);
-    return [];
+    return _cachedRetailProducts || [];
   }
 }
 

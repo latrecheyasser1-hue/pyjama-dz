@@ -685,7 +685,7 @@ export default function StockTab({ products, onAddProduct, onUpdateProduct, onDe
     }, 300);
   };
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
     if (isSubmitting) return;
 
@@ -797,7 +797,7 @@ export default function StockTab({ products, onAddProduct, onUpdateProduct, onDe
 
     // 7. Validation: Formater les variantes et vérifier les photos (Au moins une photo obligatoire)
     const allAvailableSizesSet = new Set();
-    const formattedVariants = colorVariants.map(cv => {
+    let formattedVariants = colorVariants.map(cv => {
       const stockObj = {};
       Object.entries(cv.selectedSizes || {}).forEach(([sz, qty]) => {
         if (qty !== undefined && qty !== null && qty !== '') {
@@ -813,61 +813,86 @@ export default function StockTab({ products, onAddProduct, onUpdateProduct, onDe
       };
     });
 
-    const derivedImages = formattedVariants.map(cv => cv.image).filter(img => img && img.trim() !== "");
-    const generalImages = (images || []).filter(img => img && img.trim() !== "");
-    const finalImages = Array.from(new Set([...derivedImages, ...generalImages]));
+    const rawCandidateImages = [
+      ...formattedVariants.map(cv => cv.image),
+      ...(images || [])
+    ].filter(img => img && img.trim() !== "");
 
-    if (finalImages.length === 0) {
+    if (rawCandidateImages.length === 0) {
       showToast("⚠️ الرجاء رفع صورة واحدة على الأقل للمنتج (Au moins une photo obligatoire)", 'warning');
       return;
     }
 
-    // Note: Description est facultative (Optionnelle) selon la demande de l'utilisateur
-    const existingMeta = (() => {
-      try {
-        const parts = (editingId ? products.find(p => p.id === editingId)?.description : '')?.split('|||');
-        return parts && parts[1] ? JSON.parse(parts[1]) : {};
-      } catch (e) { return {}; }
-    })();
-
-    const serializedDescription = (description || '') + '|||' + JSON.stringify({
-      ...existingMeta,
-      minQtyGros: Number(minQtyGros || 1),
-      minQtySuperGros: Number(minQtySuperGros || 60),
-      serieConfig: serieConfig,
-      bulkPrice5: Number(bulkPrice5 || 0),
-      linkedProductIds: linkedProductIds,
-      isHidden: !isActiveOnWebsite,
-      isActiveOnWebsite: isActiveOnWebsite
-    });
-
-    const nowIso = new Date().toISOString();
-    const productData = {
-      id: editingId || Date.now(),
-      created_at: editingId
-        ? (products.find(p => p.id === editingId)?.created_at || nowIso)
-        : nowIso,
-      updated_at: nowIso,
-      title: cleanTitle,
-      category: finalCategory,
-      purchasePrice: stockMode === 'gros' ? 0 : Number(purchasePrice),
-      price: numPrice,
-      oldPrice: Number(oldPrice) || 0,
-      supplier: cleanSupplier,
-      images: finalImages,
-      image: finalImages[0] || '',
-      barcode: cleanBarcode,
-      description: serializedDescription,
-      isHidden: !isActiveOnWebsite,
-      isActiveOnWebsite: isActiveOnWebsite,
-      sizes: Array.from(allAvailableSizesSet).length > 0 ? Array.from(allAvailableSizesSet) : ["Standard"],
-      colorVariants: formattedVariants,
-      promo: stockMode === 'gros' ? false : Number(oldPrice) > numPrice,
-      badge: stockMode === 'gros' ? "Gros 📦" : (Number(oldPrice) > numPrice ? "Promo 🔥" : "Nouveau ✨")
-    };
-
     setIsSubmitting(true);
     try {
+      // Guarantee zero inline Base64 enters Supabase: upload any pending data:image/* to Cloudflare R2 first
+      const hasPendingBase64 = rawCandidateImages.some(img => img.startsWith('data:image/'));
+      if (hasPendingBase64) {
+        showToast('⏳ جاري رفع صور المنتج إلى سحابة Cloudflare R2...', 'info', 3000);
+      }
+
+      formattedVariants = await Promise.all(
+        formattedVariants.map(async (cv) => {
+          if (!cv.image || !cv.image.startsWith('data:image/')) return cv;
+          const hostedUrl = await uploadImageToR2(cv.image, 'products', { strict: true });
+          return { ...cv, image: hostedUrl };
+        })
+      );
+
+      const resolvedGeneralImages = await Promise.all(
+        (images || [])
+          .filter(img => img && img.trim() !== "")
+          .map(img => (img.startsWith('data:image/') ? uploadImageToR2(img, 'products', { strict: true }) : Promise.resolve(img)))
+      );
+
+      const derivedImages = formattedVariants.map(cv => cv.image).filter(img => img && img.trim() !== "");
+      const finalImages = Array.from(new Set([...derivedImages, ...resolvedGeneralImages]));
+      setImages(finalImages);
+
+      // Note: Description est facultative (Optionnelle) selon la demande de l'utilisateur
+      const existingMeta = (() => {
+        try {
+          const parts = (editingId ? products.find(p => p.id === editingId)?.description : '')?.split('|||');
+          return parts && parts[1] ? JSON.parse(parts[1]) : {};
+        } catch (e) { return {}; }
+      })();
+
+      const serializedDescription = (description || '') + '|||' + JSON.stringify({
+        ...existingMeta,
+        minQtyGros: Number(minQtyGros || 1),
+        minQtySuperGros: Number(minQtySuperGros || 60),
+        serieConfig: serieConfig,
+        bulkPrice5: Number(bulkPrice5 || 0),
+        linkedProductIds: linkedProductIds,
+        isHidden: !isActiveOnWebsite,
+        isActiveOnWebsite: isActiveOnWebsite
+      });
+
+      const nowIso = new Date().toISOString();
+      const productData = {
+        id: editingId || Date.now(),
+        created_at: editingId
+          ? (products.find(p => p.id === editingId)?.created_at || nowIso)
+          : nowIso,
+        updated_at: nowIso,
+        title: cleanTitle,
+        category: finalCategory,
+        purchasePrice: stockMode === 'gros' ? 0 : Number(purchasePrice),
+        price: numPrice,
+        oldPrice: Number(oldPrice) || 0,
+        supplier: cleanSupplier,
+        images: finalImages,
+        image: finalImages[0] || '',
+        barcode: cleanBarcode,
+        description: serializedDescription,
+        isHidden: !isActiveOnWebsite,
+        isActiveOnWebsite: isActiveOnWebsite,
+        sizes: Array.from(allAvailableSizesSet).length > 0 ? Array.from(allAvailableSizesSet) : ["Standard"],
+        colorVariants: formattedVariants,
+        promo: stockMode === 'gros' ? false : Number(oldPrice) > numPrice,
+        badge: stockMode === 'gros' ? "Gros 📦" : (Number(oldPrice) > numPrice ? "Promo 🔥" : "Nouveau ✨")
+      };
+
       if (editingId) {
         onUpdateProduct(productData);
         const prevProd = products.find(p => p.id === editingId);
@@ -895,6 +920,9 @@ export default function StockTab({ products, onAddProduct, onUpdateProduct, onDe
       }
 
       setIsFormOpen(false);
+    } catch (uploadErr) {
+      console.error('Product image R2 upload / save failed:', uploadErr);
+      showToast(`❌ تعذر رفع الصور إلى سحابة Cloudflare R2: ${uploadErr.message || 'تحقق من إعدادات البيئة في Vercel'}`, 'error', 6000);
     } finally {
       setTimeout(() => setIsSubmitting(false), 500);
     }

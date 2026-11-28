@@ -187,7 +187,7 @@ export default async function handler(req, res) {
       }
 
       // 1. Fetch only retail delivery products (exclude Gros/Wholesale and Boutique/POS)
-      const prodRes = await fetch(`${SUPABASE_URL}/rest/v1/products?select=*`, {
+      const prodRes = await fetch(`${SUPABASE_URL}/rest/v1/products?select=id,title,category,price,oldPrice,images,barcode,description,colorVariants`, {
         headers: { 'apikey': SUPABASE_KEY, 'Authorization': `Bearer ${SUPABASE_KEY}` }
       });
       const allProducts = await prodRes.json();

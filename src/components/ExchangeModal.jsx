@@ -155,9 +155,9 @@ export default function ExchangeModal({
       }
 
       const { dataUrl: compressedBase64 } = await prepareImageForUpload(file, {
-        maxSize: 1000,
-        preferredMime: 'image/jpeg',
-        quality: 0.82,
+        maxSize: 720,
+        preferredMime: 'image/webp',
+        quality: 0.72,
         onHeicConverting: () => showToast?.('⏳ جاري تحويل صورة الآيفون تلقائياً...', 'info', 4000)
       });
       setPhotoPreview(compressedBase64);

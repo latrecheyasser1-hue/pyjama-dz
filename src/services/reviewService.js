@@ -57,6 +57,11 @@ export const DEFAULT_INITIAL_REVIEWS = [
 ];
 
 const LOCAL_STORAGE_KEY = 'pyjama_dz_product_reviews_v1';
+const LOCAL_STORAGE_TS_KEY = 'pyjama_dz_product_reviews_ts_v1';
+const REVIEWS_CACHE_TTL_MS = 5 * 60 * 1000;
+let memoryReviewsCache = null;
+let memoryReviewsFetchedAt = 0;
+let inFlightReviewsPromise = null;
 
 // Load cached reviews from localStorage
 export const getLocalReviews = () => {
@@ -91,7 +96,10 @@ export const saveReviews = async (reviewsList) => {
       likes: Number(r.likes) || 0
     }));
 
+    memoryReviewsCache = sanitizedList;
+    memoryReviewsFetchedAt = Date.now();
     localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(sanitizedList));
+    localStorage.setItem(LOCAL_STORAGE_TS_KEY, String(memoryReviewsFetchedAt));
     window.dispatchEvent(new CustomEvent('pyjama_reviews_updated', { detail: sanitizedList }));
 
     if (supabase) {
@@ -104,32 +112,66 @@ export const saveReviews = async (reviewsList) => {
   }
 };
 
-// Fetch latest reviews from Supabase with fallback to localStorage
-export const fetchReviews = async () => {
-  try {
-    if (supabase) {
-      const { data, error } = await supabase
-        .from('settings')
-        .select('*')
-        .eq('key', 'product_reviews')
-        .maybeSingle();
+// Fetch latest reviews from Supabase with 5-minute TTL cache & request deduplication
+export const fetchReviews = async ({ force = false } = {}) => {
+  const now = Date.now();
+  if (!force && memoryReviewsCache && (now - memoryReviewsFetchedAt < REVIEWS_CACHE_TTL_MS)) {
+    return memoryReviewsCache;
+  }
 
-      if (data && data.value) {
-        let remoteReviews = null;
-        try {
-          remoteReviews = typeof data.value === 'string' ? JSON.parse(data.value) : data.value;
-        } catch (err) {}
-
-        if (Array.isArray(remoteReviews) && remoteReviews.length > 0) {
-          localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(remoteReviews));
-          return remoteReviews;
+  if (!force) {
+    try {
+      const savedTs = Number(localStorage.getItem(LOCAL_STORAGE_TS_KEY) || 0);
+      const savedRaw = localStorage.getItem(LOCAL_STORAGE_KEY);
+      if (savedRaw && savedTs && (now - savedTs < REVIEWS_CACHE_TTL_MS)) {
+        const parsed = JSON.parse(savedRaw);
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          memoryReviewsCache = parsed;
+          memoryReviewsFetchedAt = savedTs;
+          return parsed;
         }
       }
-    }
-  } catch (e) {
-    console.error('Error fetching remote reviews:', e);
+    } catch {}
   }
-  return getLocalReviews();
+
+  if (inFlightReviewsPromise) return inFlightReviewsPromise;
+
+  inFlightReviewsPromise = (async () => {
+    try {
+      if (supabase) {
+        const { data } = await supabase
+          .from('settings')
+          .select('value')
+          .eq('key', 'product_reviews')
+          .maybeSingle();
+
+        if (data && data.value) {
+          let remoteReviews = null;
+          try {
+            remoteReviews = typeof data.value === 'string' ? JSON.parse(data.value) : data.value;
+          } catch {}
+
+          if (Array.isArray(remoteReviews) && remoteReviews.length > 0) {
+            const ts = Date.now();
+            memoryReviewsCache = remoteReviews;
+            memoryReviewsFetchedAt = ts;
+            try {
+              localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(remoteReviews));
+              localStorage.setItem(LOCAL_STORAGE_TS_KEY, String(ts));
+            } catch {}
+            return remoteReviews;
+          }
+        }
+      }
+    } catch (e) {
+      console.error('Error fetching remote reviews:', e);
+    } finally {
+      inFlightReviewsPromise = null;
+    }
+    return getLocalReviews();
+  })();
+
+  return inFlightReviewsPromise;
 };
 
 // Add a new customer review

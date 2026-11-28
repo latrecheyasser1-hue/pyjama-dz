@@ -210,7 +210,7 @@ export default async function handler(req, res) {
     if (bodyData && bodyData.product) {
       productsPromise = Promise.resolve([bodyData.product]);
     } else {
-      let url = `${SUPABASE_URL}/rest/v1/products?select=*`;
+      let url = `${SUPABASE_URL}/rest/v1/products?select=id,title,category,barcode,colorVariants`;
       if (productId) {
         url += `&id=eq.${productId}`;
       }

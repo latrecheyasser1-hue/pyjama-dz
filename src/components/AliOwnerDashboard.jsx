@@ -101,13 +101,15 @@ export default function AliOwnerDashboard({
   }, [propOrders]);
 
   useEffect(() => {
+    if (Array.isArray(propOrders) && propOrders.length > 0) return;
     let isMounted = true;
     const fetchFreshOrders = async () => {
       try {
         const { data, error } = await supabase
           .from('orders')
           .select('*')
-          .order('created_at', { ascending: false });
+          .order('created_at', { ascending: false })
+          .limit(500);
         if (!error && data && isMounted) {
           setLiveOrders(data);
           try { localStorage.setItem('pyjama_orders_cache_v2', JSON.stringify(data)); } catch(e) {}
@@ -118,7 +120,7 @@ export default function AliOwnerDashboard({
     };
     fetchFreshOrders();
     return () => { isMounted = false; };
-  }, []);
+  }, [propOrders]);
 
   const orders = useMemo(() => {
     return Array.isArray(liveOrders) && liveOrders.length > 0 

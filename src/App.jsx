@@ -130,6 +130,8 @@ export default function App() {
   const updateDebounceRef = useRef({});
   const lowStockDebounceRef = useRef({});
   const parcelCreationLockRef = useRef(new Set());
+  const lastOrdersFetchAtRef = useRef(0);
+  const adminBackofficeLoadedRef = useRef(false);
 
   const handleOrderRealtimePayload = (payload) => {
     if (payload.eventType === 'UPDATE' && payload.new) {
@@ -163,12 +165,15 @@ export default function App() {
     const handlePopState = () => setCurrentPath(window.location.pathname);
     window.addEventListener('popstate', handlePopState);
 
-    // Preload all page route bundles silently in background after 500ms for 0ms instant page transitions
+    // Only preload heavy backoffice route bundles when on an admin/staff path
     const preloadTimer = setTimeout(() => {
-      import('./components/AdminDashboard').catch(() => {});
-      import('./components/GrosStorefront').catch(() => {});
-      import('./components/EmballagePOS').catch(() => {});
-      import('./components/AliOwnerDashboard').catch(() => {});
+      if (checkIsAdminPath()) {
+        import('./components/AdminDashboard').catch(() => {});
+        import('./components/EmballagePOS').catch(() => {});
+        import('./components/AliOwnerDashboard').catch(() => {});
+      } else if (window.location.pathname.toLowerCase().startsWith('/gros')) {
+        import('./components/GrosStorefront').catch(() => {});
+      }
     }, 500);
 
     const handleGlobalWheel = () => {
@@ -188,12 +193,15 @@ export default function App() {
   useEffect(() => {
     fetchInitialData();
     
-    // 1. Subscribe to real-time database changes with instant in-memory state updates
+    // 1. Subscribe to real-time database changes with instant in-memory state updates (admin only)
     const isAdmin = checkIsAdminPath();
     const channelSuffix = `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
     let productsSub = null;
+    let ordersSub = null;
+    let suppliersSub = null;
+    let expensesSub = null;
+    let settingsSub = null;
 
-    // Only subscribe to live product database updates if in admin mode
     if (isAdmin) {
       productsSub = supabase.channel(`products_realtime_${channelSuffix}`)
         .on('postgres_changes', { event: '*', schema: 'public', table: 'products' }, payload => {
@@ -228,38 +236,30 @@ export default function App() {
             fetchData('products', setProducts);
           }
         }).subscribe();
-    }
 
-    let ordersSub = null;
-    let suppliersSub = null;
-    let expensesSub = null;
-    let settingsSub = null;
-
-    // Only subscribe to private backoffice data if on an admin/staff route (saves massive client bandwidth)
-    if (isAdmin) {
       ordersSub = supabase.channel(`orders_realtime_${channelSuffix}`)
         .on('postgres_changes', { event: '*', schema: 'public', table: 'orders' }, handleOrderRealtimePayload)
         .subscribe();
 
       suppliersSub = supabase.channel(`suppliers_${channelSuffix}`)
-        .on('postgres_changes', { event: '*', schema: 'public', table: 'suppliers' }, payload => {
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'suppliers' }, () => {
           fetchData('suppliers', setSuppliers);
         }).subscribe();
 
       expensesSub = supabase.channel(`expenses_${channelSuffix}`)
-        .on('postgres_changes', { event: '*', schema: 'public', table: 'expenses' }, payload => {
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'expenses' }, () => {
           fetchData('expenses', setExpenses);
         }).subscribe();
 
       settingsSub = supabase.channel(`settings_${channelSuffix}`)
-        .on('postgres_changes', { event: '*', schema: 'public', table: 'settings' }, payload => {
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'settings' }, () => {
           fetchSettings();
         }).subscribe();
     }
 
-    const handleFocusOrVisible = () => {
-      // Focus sync only for backoffice orders, not storefront products
-      if (!document.hidden && isAdmin) {
+    const handleVisibilityChange = () => {
+      // Throttled single orders refresh when returning to an admin tab (max once per 20s)
+      if (!document.hidden && checkIsAdminPath() && (Date.now() - lastOrdersFetchAtRef.current > 20000)) {
         fetchData('orders', setOrders);
       }
     };
@@ -288,8 +288,7 @@ export default function App() {
       }
     };
 
-    window.addEventListener('focus', handleFocusOrVisible);
-    document.addEventListener('visibilitychange', handleFocusOrVisible);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
     window.addEventListener('beforeunload', handleBeforeUnload);
     window.addEventListener('storage', handleStorageSync);
 
@@ -299,26 +298,24 @@ export default function App() {
       if (suppliersSub) supabase.removeChannel(suppliersSub);
       if (expensesSub) supabase.removeChannel(expensesSub);
       if (settingsSub) supabase.removeChannel(settingsSub);
-      window.removeEventListener('focus', handleFocusOrVisible);
-      document.removeEventListener('visibilitychange', handleFocusOrVisible);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
       window.removeEventListener('beforeunload', handleBeforeUnload);
       window.removeEventListener('storage', handleStorageSync);
     };
   }, []);
 
   const fetchInitialData = async () => {
-    // Instant unblock loading screen if cached data exists or in max 100ms
     setTimeout(() => setLoading(false), 100);
 
     const isAdmin = checkIsAdminPath();
 
-    // Public shoppers only load products & settings (saves ~300KB orders & expenses payload on every visit!)
     const initialFetches = [
       fetchData('products', setProducts),
       fetchSettings()
     ];
 
     if (isAdmin) {
+      adminBackofficeLoadedRef.current = true;
       initialFetches.push(
         fetchData('orders', setOrders),
         fetchData('suppliers', setSuppliers),
@@ -331,32 +328,23 @@ export default function App() {
     });
   };
 
-  // On-demand loader for admin routes when navigating client-side
+  // On-demand loader ONLY if navigating client-side from non-admin into an admin route later
   useEffect(() => {
     const isAdmin = checkIsAdminPath(currentPath);
-    if (isAdmin) {
-      fetchData('orders', setOrders);
-      fetchData('suppliers', setSuppliers);
-      fetchData('expenses', setExpenses);
+    if (!isAdmin || adminBackofficeLoadedRef.current) return;
 
-      // Realtime listener for active admin sessions
-      const ordersLiveChannel = supabase.channel(`orders_live_${Date.now()}`)
-        .on('postgres_changes', { event: '*', schema: 'public', table: 'orders' }, handleOrderRealtimePayload)
-        .subscribe();
+    adminBackofficeLoadedRef.current = true;
+    fetchData('orders', setOrders);
+    fetchData('suppliers', setSuppliers);
+    fetchData('expenses', setExpenses);
 
-      // Re-fetch only when user switches back to the tab (0 bandwidth when idle in background)
-      const handleVisibilityChange = () => {
-        if (document.visibilityState === 'visible') {
-          fetchData('orders', setOrders);
-        }
-      };
-      document.addEventListener('visibilitychange', handleVisibilityChange);
+    const ordersLiveChannel = supabase.channel(`orders_live_${Date.now()}`)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'orders' }, handleOrderRealtimePayload)
+      .subscribe();
 
-      return () => {
-        supabase.removeChannel(ordersLiveChannel);
-        document.removeEventListener('visibilitychange', handleVisibilityChange);
-      };
-    }
+    return () => {
+      supabase.removeChannel(ordersLiveChannel);
+    };
   }, [currentPath]);
 
 
@@ -370,14 +358,25 @@ export default function App() {
       return;
     }
 
-    // Instant initial render from cache (stale-while-revalidate: ALWAYS fetches fresh data from database)
+    const isLocalHost = typeof window !== 'undefined' && /^(localhost|127\.0\.0\.1)$/i.test(window.location.hostname);
+    let hasRecentLocalMutation = false;
+    try {
+      const mutAt = Number(localStorage.getItem('pyjama_products_local_mutation_at') || 0);
+      hasRecentLocalMutation = Boolean(mutAt && (Date.now() - mutAt < 60000));
+    } catch {}
+
+    // Instant render from browser cache; skip redundant network hit if public cache is fresh (<45s)
     if (table === 'products' && !isAdmin) {
       try {
         const cached = localStorage.getItem('pyjama_products_cache');
+        const cachedTime = Number(localStorage.getItem('pyjama_products_cache_time') || 0);
         if (cached) {
           const parsed = JSON.parse(cached);
           if (Array.isArray(parsed) && parsed.length > 0) {
             setter(parsed);
+            if (!isLocalHost && !hasRecentLocalMutation && cachedTime && (Date.now() - cachedTime < 45000)) {
+              return;
+            }
           }
         }
       } catch(e) {}
@@ -385,13 +384,6 @@ export default function App() {
 
     let data = null;
     let error = null;
-
-    const isLocalHost = typeof window !== 'undefined' && /^(localhost|127\.0\.0\.1)$/i.test(window.location.hostname);
-    let hasRecentLocalMutation = false;
-    try {
-      const mutAt = Number(localStorage.getItem('pyjama_products_local_mutation_at') || 0);
-      hasRecentLocalMutation = Boolean(mutAt && (Date.now() - mutAt < 60000));
-    } catch {}
 
     if (table === 'products' && !isAdmin && !isLocalHost && !hasRecentLocalMutation) {
       try {
@@ -406,9 +398,19 @@ export default function App() {
     }
 
     if (!data) {
-      const res = await supabase.from(table).select('*').order('created_at', { ascending: false });
-      data = res.data;
-      error = res.error;
+      if (table === 'orders') {
+        lastOrdersFetchAtRef.current = Date.now();
+        const res = await supabase.from('orders').select('*').order('created_at', { ascending: false }).limit(500);
+        data = res.data;
+        error = res.error;
+      } else {
+        const selectCols = (table === 'products' && !isAdmin)
+          ? 'id,title,category,price,oldPrice,images,barcode,description,colorVariants,created_at'
+          : '*';
+        const res = await supabase.from(table).select(selectCols).order('created_at', { ascending: false });
+        data = res.data;
+        error = res.error;
+      }
     }
     if (!error && data) {
       if (table === 'products') {

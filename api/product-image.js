@@ -274,7 +274,7 @@ export default async function handler(req, res) {
   }
 
   try {
-    const prodRes = await fetch(`${SUPABASE_URL}/rest/v1/products?id=eq.${id}&select=*`, {
+    const prodRes = await fetch(`${SUPABASE_URL}/rest/v1/products?id=eq.${id}&select=id,images,colorVariants`, {
       headers: { 'apikey': SUPABASE_KEY, 'Authorization': `Bearer ${SUPABASE_KEY}` }
     });
     const products = await prodRes.json();
@@ -310,6 +310,7 @@ export default async function handler(req, res) {
     }
 
     if (imgData.startsWith('http://') || imgData.startsWith('https://')) {
+      res.setHeader('Cache-Control', 'public, s-maxage=3600, stale-while-revalidate=86400');
       return res.redirect(302, imgData);
     }
 

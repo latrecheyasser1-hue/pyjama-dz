@@ -17,7 +17,8 @@ function localCodPilotApiPlugin(env) {
         '/api/codpilot': 'api/codpilot.js',
         '/api/codpilot-order': 'lib/codpilot/orderHandler.js',
         '/api/codpilot-sync': 'lib/codpilot/syncHandler.js',
-        '/api/products-cache': 'lib/codpilot/productsCacheHandler.js'
+        '/api/products-cache': 'lib/codpilot/productsCacheHandler.js',
+        '/api/product-image': 'api/product-image.js'
       };
 
       server.middlewares.use(async (req, res, next) => {

@@ -99,9 +99,20 @@ export default function CategoriesTab({ settings, onUpdateSettings, products = [
     }
   };
 
-  const handleAddCategory = (e) => {
+  const handleAddCategory = async (e) => {
     e.preventDefault();
     if (!newTitle.trim()) return;
+
+    let finalImg = newImage || '';
+    if (finalImg.startsWith('data:image/')) {
+      try {
+        showToast('⏳ جاري رفع صورة القسم إلى سحابة R2...', 'info', 2500);
+        finalImg = await uploadImageToR2(finalImg, 'categories', { strict: true });
+      } catch (err) {
+        showToast(`❌ تعذر رفع الصورة إلى Cloudflare R2: ${err.message}`, 'error');
+        return;
+      }
+    }
 
     const baseSlug = generateSlug(newTitle.trim());
     const finalId = baseSlug + '-' + Date.now().toString(36);
@@ -109,7 +120,7 @@ export default function CategoriesTab({ settings, onUpdateSettings, products = [
       id: finalId,
       title: newTitle.trim(),
       icon: '',
-      image: newImage || ''
+      image: finalImg
     };
 
     // Place before 'promo' if 'promo' is at the end, or just append
@@ -171,14 +182,24 @@ export default function CategoriesTab({ settings, onUpdateSettings, products = [
     setEditImage(target.image || '');
   };
 
-  const saveEditing = (index) => {
+  const saveEditing = async (index) => {
     if (!editTitle.trim()) return;
+    let finalImg = editImage || '';
+    if (finalImg.startsWith('data:image/')) {
+      try {
+        showToast('⏳ جاري رفع صورة القسم إلى سحابة R2...', 'info', 2500);
+        finalImg = await uploadImageToR2(finalImg, 'categories', { strict: true });
+      } catch (err) {
+        showToast(`❌ تعذر رفع الصورة إلى Cloudflare R2: ${err.message}`, 'error');
+        return;
+      }
+    }
     const updatedList = [...categoriesList];
     updatedList[index] = {
       ...updatedList[index],
       title: editTitle.trim(),
       icon: '',
-      image: editImage || ''
+      image: finalImg
     };
     setCategoriesList(updatedList);
     onUpdateSettings({ categories: updatedList });
