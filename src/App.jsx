@@ -1,7 +1,6 @@
 import React, { useState, useEffect, useMemo, useRef, lazy, Suspense } from 'react';
 import Storefront from './components/Storefront';
 import ToastContainer from './components/ToastContainer';
-import CookieConsent from './components/CookieConsent';
 import { supabase, supabaseUrl, supabaseAnonKey } from './lib/supabaseClient';
 import { showToast } from './utils/toast';
 import { playNotificationSound } from './utils/audio';
@@ -1925,7 +1924,6 @@ export default function App() {
           />
         )}
       </Suspense>
-      <CookieConsent />
       <ToastContainer />
     </div>
   );
