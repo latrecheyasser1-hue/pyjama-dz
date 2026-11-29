@@ -19,6 +19,7 @@ import { getCurrentCustomer, setCustomerSession, fetchCustomerProfile, saveCusto
 import { useUser, useClerk } from '@clerk/clerk-react';
 import { formatPrice } from '../utils/formatUtils';
 import { IMAGE_FILE_ACCEPT, isSupportedImageFile, prepareImageForUpload } from '../utils/imageUpload';
+import { buildCategoryPath, buildProductPath, parseStorefrontUrl } from '../utils/storeUrl';
 const findCategoryMatch = (prodCategory, categoriesList) => {
   if (!prodCategory || !Array.isArray(categoriesList)) return null;
   const pCat = String(prodCategory).toLowerCase().trim();
@@ -2188,7 +2189,7 @@ function ProductDetailPage({ product, products, categoriesList, onBack, onAddToC
   );
 }
 
-export default function Storefront({ products, orders = [], settings, onPlaceOrder, onSaveAbandonedOrder = null, onUpdateSettings, onGoToGros }) {
+export default function Storefront({ products, orders = [], settings, onPlaceOrder, onSaveAbandonedOrder = null, onUpdateSettings, onGoToGros, onRouteChange = null }) {
   const [currentCustomer, setCurrentCustomerState] = useState(() => getCurrentCustomer());
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
   const [isCustomerDashboardOpen, setIsCustomerDashboardOpen] = useState(false);
@@ -2313,13 +2314,24 @@ export default function Storefront({ products, orders = [], settings, onPlaceOrd
     });
   }, [settings?.categories, realtimeCategories]);
 
-  const [selectedCategory, setSelectedCategory] = useState('all');
+  const initialUrlRoute = useMemo(() => {
+    if (typeof window === 'undefined') return { type: 'home' };
+    return parseStorefrontUrl(window.location.pathname, categoriesList, effectiveProducts);
+  }, []);
+
+  const [selectedCategory, setSelectedCategory] = useState(() =>
+    (initialUrlRoute.type === 'category' || initialUrlRoute.type === 'product')
+      ? (initialUrlRoute.categoryId || 'all')
+      : 'all'
+  );
   const [visibleProductCount, setVisibleProductCount] = useState(12);
   const [searchQuery, setSearchQuery] = useState('');
   const [tempSearchQuery, setTempSearchQuery] = useState('');
   const [isPhoneModalOpen, setIsPhoneModalOpen] = useState(false);
   const [isSearchFocused, setIsSearchFocused] = useState(false);
-  const [activeDetailProduct, setActiveDetailProduct] = useState(null);
+  const [activeDetailProduct, setActiveDetailProduct] = useState(() =>
+    initialUrlRoute.type === 'product' ? initialUrlRoute.product : null
+  );
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [mobileMenuTab, setMobileMenuTab] = useState('categories');
   const [isBottomSearchOpen, setIsBottomSearchOpen] = useState(false);
@@ -2335,56 +2347,154 @@ export default function Storefront({ products, orders = [], settings, onPlaceOrd
   const [isPrivacyModalOpen, setIsPrivacyModalOpen] = useState(false);
   const [isTermsModalOpen, setIsTermsModalOpen] = useState(false);
   const [activePage, setActivePage] = useState(() => {
-    if (typeof window === 'undefined') return null;
-    const p = (window.location.pathname || '').toLowerCase().replace(/\/+$/, '') || '/';
-    if (p === '/privacy') return 'privacy';
-    if (p === '/terms' || p === '/conditions') return 'terms';
-    if (p === '/tariffs' || p === '/shipping') return 'tariffs';
-    if (p === '/about') return 'about';
-    if (p === '/shop') return 'shop';
+    if (initialUrlRoute.type === 'static_page') return initialUrlRoute.page;
+    if (initialUrlRoute.type === 'category') return 'shop';
     return null;
   }); // 'about', 'shop', etc.
   const [categoryOrigin, setCategoryOrigin] = useState('shop'); // 'shop' or 'home'
-  // Mobile Phone Hardware / Gesture Back Button Support (History API)
+  // Mobile Phone Hardware / Gesture Back Button & Deep-Link URL Router Support (History API)
   const savedHomeScrollPosRef = useRef(0);
   const savedCatalogScrollPosRef = useRef(0);
   const productBackPushedRef = useRef(false);
-  const pageBackPushedRef = useRef(false);
   const menuBackPushedRef = useRef(false);
   const tariffsBackPushedRef = useRef(false);
   const authBackPushedRef = useRef(false);
   const custDashBackPushedRef = useRef(false);
   const reclamationBackPushedRef = useRef(false);
   const flushAbandonedOrderRef = useRef(null);
+  const isPopStateNavigatingRef = useRef(false);
+  const deepLinkHydratedRef = useRef(initialUrlRoute.type !== 'not_found');
+  const latestRouterCtxRef = useRef({ categoriesList, effectiveProducts, activeDetailProduct, onRouteChange });
+  latestRouterCtxRef.current = { categoriesList, effectiveProducts, activeDetailProduct, onRouteChange };
 
-  // 1. Product Detail Page History Handler
+  // 1a. Hydrate deep-linked /<category> or /<category>/<product> on cold visits once products finish loading
   useEffect(() => {
+    if (deepLinkHydratedRef.current) return;
+    if (!Array.isArray(effectiveProducts) || effectiveProducts.length === 0) return;
+
+    const resolved = parseStorefrontUrl(window.location.pathname, categoriesList, effectiveProducts);
+    deepLinkHydratedRef.current = true;
+
+    if (resolved.type === 'product') {
+      isPopStateNavigatingRef.current = true;
+      setSelectedCategory(resolved.categoryId || 'all');
+      setActivePage(null);
+      setActiveDetailProduct(resolved.product);
+    } else if (resolved.type === 'category') {
+      isPopStateNavigatingRef.current = true;
+      setSelectedCategory(resolved.categoryId);
+      setCategoryOrigin('home');
+      setActivePage('shop');
+      setActiveDetailProduct(null);
+    }
+  }, [effectiveProducts, categoriesList]);
+
+  // 1b. Sync Storefront State -> Browser URL Bar (/, /<category>, /<category>/<product>, /about, etc.)
+  useEffect(() => {
+    if (typeof window === 'undefined' || !deepLinkHydratedRef.current) return;
+
+    if (isPopStateNavigatingRef.current) {
+      isPopStateNavigatingRef.current = false;
+      return;
+    }
+
+    let targetPath = '/';
     if (activeDetailProduct) {
-      if (!productBackPushedRef.current) {
+      targetPath = buildProductPath(
+        activeDetailProduct,
+        categoriesList,
+        effectiveProducts,
+        selectedCategory !== 'all' ? selectedCategory : null
+      );
+    } else if (activePage && activePage !== 'shop') {
+      targetPath = `/${activePage}`;
+    } else if (selectedCategory && selectedCategory !== 'all') {
+      targetPath = buildCategoryPath(selectedCategory, categoriesList);
+    } else if (activePage === 'shop') {
+      targetPath = '/shop';
+    }
+
+    const normPath = (p) => {
+      try {
+        return decodeURIComponent(p || '/').toLowerCase().replace(/\/+$/, '') || '/';
+      } catch {
+        return (p || '/').toLowerCase().replace(/\/+$/, '') || '/';
+      }
+    };
+
+    const currentNorm = normPath(window.location.pathname);
+    const targetNorm = normPath(targetPath);
+
+    if (currentNorm !== targetNorm) {
+      if (activeDetailProduct && !productBackPushedRef.current) {
         savedCatalogScrollPosRef.current = window.scrollY || document.documentElement.scrollTop || 0;
-        window.history.pushState({ pyjama_modal: 'product' }, '');
         productBackPushedRef.current = true;
+      } else if (!activeDetailProduct) {
+        productBackPushedRef.current = false;
       }
 
-      const handlePopState = () => {
+      window.history.pushState(
+        { pyjama_route: true, ...(activeDetailProduct ? { pyjama_modal: 'product' } : {}) },
+        '',
+        targetPath
+      );
+      onRouteChange?.(targetPath);
+    }
+  }, [activeDetailProduct, selectedCategory, activePage, categoriesList, effectiveProducts, onRouteChange]);
+
+  // 1c. Sync Browser Back / Forward Buttons (popstate) -> Storefront State
+  useEffect(() => {
+    const handleRoutePopState = () => {
+      const {
+        categoriesList: cats,
+        effectiveProducts: prods,
+        activeDetailProduct: curProd,
+        onRouteChange: notifyApp
+      } = latestRouterCtxRef.current;
+
+      const pathname = window.location.pathname || '/';
+      notifyApp?.(pathname);
+
+      const resolved = parseStorefrontUrl(pathname, cats, prods);
+
+      // If closing an overlay drawer (cart, menu, auth) left pathname on the exact same product, keep PDP untouched
+      if (resolved.type === 'product' && curProd && String(curProd.id) === String(resolved.product.id)) {
+        return;
+      }
+
+      isPopStateNavigatingRef.current = true;
+
+      if (curProd && resolved.type !== 'product') {
         flushAbandonedOrderRef.current?.(false, true);
         productBackPushedRef.current = false;
-        setActiveDetailProduct(null);
-        const restoreY = savedCatalogScrollPosRef.current || 0;
-        setTimeout(() => {
-          window.scrollTo({ top: restoreY, behavior: 'instant' });
-          setTimeout(() => {
-            window.scrollTo({ top: restoreY, behavior: 'instant' });
-          }, 60);
-        }, 30);
-      };
+      }
 
-      window.addEventListener('popstate', handlePopState);
-      return () => {
-        window.removeEventListener('popstate', handlePopState);
-      };
-    }
-  }, [activeDetailProduct]);
+      if (resolved.type === 'product') {
+        setSelectedCategory(resolved.categoryId || 'all');
+        setActivePage(null);
+        setActiveDetailProduct(resolved.product);
+      } else if (resolved.type === 'category') {
+        setActiveDetailProduct(null);
+        setSelectedCategory(resolved.categoryId);
+        setActivePage('shop');
+        const restoreY = savedCatalogScrollPosRef.current || 0;
+        setTimeout(() => window.scrollTo({ top: restoreY, behavior: 'instant' }), 30);
+      } else if (resolved.type === 'static_page') {
+        setActiveDetailProduct(null);
+        if (resolved.page !== 'shop') setSelectedCategory('all');
+        setActivePage(resolved.page);
+      } else {
+        setActiveDetailProduct(null);
+        setSelectedCategory('all');
+        setActivePage(null);
+        const restoreHomeY = savedHomeScrollPosRef.current || 0;
+        setTimeout(() => window.scrollTo({ top: restoreHomeY, behavior: 'instant' }), 30);
+      }
+    };
+
+    window.addEventListener('popstate', handleRoutePopState);
+    return () => window.removeEventListener('popstate', handleRoutePopState);
+  }, []);
 
   // If active product gets hidden by store owner in realtime, close detail view automatically
   useEffect(() => {
@@ -2395,63 +2505,6 @@ export default function Storefront({ products, orders = [], settings, onPlaceOrd
       }
     }
   }, [activeDetailProduct, effectiveProducts]);
-
-  // 2. Active Page (About / Shop / etc.) History Handler
-  useEffect(() => {
-    const pageToPath = {
-      privacy: '/privacy',
-      terms: '/terms',
-      tariffs: '/tariffs',
-      about: '/about',
-      shop: '/shop'
-    };
-
-    if (activePage) {
-      const targetPath = pageToPath[activePage] || '/';
-      if (window.location.pathname.toLowerCase() !== targetPath) {
-        window.history.pushState({ pyjama_modal: 'page', page: activePage }, '', targetPath);
-        pageBackPushedRef.current = true;
-      }
-
-      if (!savedHomeScrollPosRef.current) {
-        savedHomeScrollPosRef.current = window.scrollY || document.documentElement.scrollTop || 0;
-      }
-
-      const handlePopState = (e) => {
-        if (productBackPushedRef.current || e.state?.pyjama_modal === 'product') {
-          return;
-        }
-        pageBackPushedRef.current = false;
-        const currentP = (window.location.pathname || '').toLowerCase().replace(/\/+$/, '') || '/';
-        if (currentP === '/privacy') setActivePage('privacy');
-        else if (currentP === '/terms' || currentP === '/conditions') setActivePage('terms');
-        else if (currentP === '/tariffs' || currentP === '/shipping') setActivePage('tariffs');
-        else if (currentP === '/about') setActivePage('about');
-        else if (currentP === '/shop') setActivePage('shop');
-        else {
-          setActivePage(null);
-          setSelectedCategory('all');
-          const restoreHomeY = savedHomeScrollPosRef.current || 0;
-          setTimeout(() => {
-            window.scrollTo({ top: restoreHomeY, behavior: 'instant' });
-            setTimeout(() => {
-              window.scrollTo({ top: restoreHomeY, behavior: 'instant' });
-            }, 60);
-          }, 30);
-        }
-      };
-
-      window.addEventListener('popstate', handlePopState);
-      return () => {
-        window.removeEventListener('popstate', handlePopState);
-      };
-    } else {
-      const currentP = (window.location.pathname || '').toLowerCase().replace(/\/+$/, '') || '/';
-      if (['/privacy', '/terms', '/conditions', '/tariffs', '/shipping', '/about', '/shop'].includes(currentP)) {
-        window.history.pushState({}, '', '/');
-      }
-    }
-  }, [activePage]);
 
   // 3. Mobile Hamburger Menu History Handler
   useEffect(() => {
@@ -3219,7 +3272,7 @@ export default function Storefront({ products, orders = [], settings, onPlaceOrd
   }, [categoriesList, getProductsForCategory, getCategoryLatestProductTime, effectiveProducts]);
 
   useEffect(() => {
-    if (selectedCategory && selectedCategory !== 'all' && visibleCategoriesList.length > 1) {
+    if (!activeDetailProduct && selectedCategory && selectedCategory !== 'all' && visibleCategoriesList.length > 1) {
       const selCatLower = selectedCategory.toLowerCase().trim();
       const exists = visibleCategoriesList.some(c => 
         (c.id && c.id.toLowerCase().trim() === selCatLower) ||

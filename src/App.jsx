@@ -6,6 +6,7 @@ import { supabase, supabaseUrl, supabaseAnonKey } from './lib/supabaseClient';
 import { showToast } from './utils/toast';
 import { playNotificationSound } from './utils/audio';
 import { INITIAL_PRODUCTS, DEFAULT_CATEGORIES, INITIAL_SETTINGS } from './data/mockData';
+import { parseStorefrontUrl } from './utils/storeUrl';
 
 const isSubdomainAdmin = typeof window !== 'undefined' && window.location.hostname.toLowerCase().startsWith('admin.');
 const isMainProductionDomain = typeof window !== 'undefined' && (window.location.hostname.toLowerCase() === 'pyjama-dz.net' || window.location.hostname.toLowerCase() === 'www.pyjama-dz.net');
@@ -1728,7 +1729,28 @@ export default function App() {
   const isEmballageRoute = cleanPath.startsWith('/embalage') || cleanPath.startsWith('/emballage');
   const isAliRoute = cleanPath.startsWith('/ali');
 
-  const isStorefrontRoute = cleanPath === '/' || cleanPath === '/privacy' || cleanPath === '/terms' || cleanPath === '/conditions' || cleanPath === '/tariffs' || cleanPath === '/shipping' || cleanPath === '/about' || cleanPath === '/shop';
+  const [catalogHydrated, setCatalogHydrated] = useState(() => Array.isArray(products) && products.length > 0);
+  useEffect(() => {
+    if (Array.isArray(products) && products.length > 0) {
+      setCatalogHydrated(true);
+      return;
+    }
+    const timer = setTimeout(() => setCatalogHydrated(true), 2500);
+    return () => clearTimeout(timer);
+  }, [products]);
+
+  const parsedStoreRoute = useMemo(
+    () => parseStorefrontUrl(currentPath, settings?.categories || DEFAULT_CATEGORIES, products),
+    [currentPath, settings?.categories, products]
+  );
+  const pathSegmentCount = cleanPath.split('/').filter(Boolean).length;
+  const isPendingDeepLink = !catalogHydrated && pathSegmentCount <= 2 && parsedStoreRoute.type === 'not_found';
+  const isStorefrontRoute =
+    parsedStoreRoute.type === 'home' ||
+    parsedStoreRoute.type === 'static_page' ||
+    parsedStoreRoute.type === 'category' ||
+    parsedStoreRoute.type === 'product' ||
+    isPendingDeepLink;
   const isNotFoundRoute = !isAdminRoute && !isGrosRoute && !isCashierRoute && !isEmballageRoute && !isAliRoute && !isStorefrontRoute;
 
   const enrichedOrders = useMemo(() => {
@@ -1894,6 +1916,7 @@ export default function App() {
             onSaveAbandonedOrder={handleSaveAbandonedOrder}
             onUpdateSettings={handleUpdateSettings}
             onGoToGros={() => navigateTo('/gros')}
+            onRouteChange={(nextPath) => setCurrentPath(nextPath)}
           />
         )}
       </Suspense>
