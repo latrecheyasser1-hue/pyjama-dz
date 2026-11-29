@@ -33,12 +33,16 @@ export function normalizeSkuToken(raw, fallback = 'STD') {
   return ascii || fallback;
 }
 
+export function sanitizeParentSku(raw) {
+  return String(raw ?? '').trim().replace(/\s+/g, '-');
+}
+
 /**
  * Build a deterministic CodPilot variant SKU from parent SKU + color + size.
  * Example: buildCodPilotVariantSku('Kt-261008M', 'ROUGE', 'M') -> 'Kt-261008M-ROUGE-M'
  */
 export function buildCodPilotVariantSku(parentSku, color, size) {
-  const base = String(parentSku ?? '').trim();
+  const base = sanitizeParentSku(parentSku);
   if (!base) return '';
 
   const colorToken = normalizeSkuToken(color, 'STD');
@@ -127,20 +131,29 @@ function splitVariantSegments(raw) {
  * Falls back safely to parentSku if the product in CodPilot has no variants imported yet.
  */
 export function findMatchingCodPilotVariantSku({ parentSku, color, size, catalog }) {
-  const baseSku = String(parentSku ?? '').trim();
-  if (!baseSku || !Array.isArray(catalog) || catalog.length === 0) return baseSku;
+  const rawBaseSku = String(parentSku ?? '').trim();
+  const baseSku = sanitizeParentSku(rawBaseSku);
+  if (!baseSku || !Array.isArray(catalog) || catalog.length === 0) return baseSku || rawBaseSku;
 
   const baseSkuLower = baseSku.toLowerCase();
+  const rawBaseSkuLower = rawBaseSku.toLowerCase();
 
   // 1. If the caller already passed a known variant SKU directly, keep it
   for (const cpProd of catalog) {
     const variants = Array.isArray(cpProd?.variants) ? cpProd.variants : [];
-    const directVariant = variants.find(v => String(v?.sku || '').trim().toLowerCase() === baseSkuLower);
+    const directVariant = variants.find(v => {
+      const vs = String(v?.sku || '').trim().toLowerCase();
+      return vs === baseSkuLower || vs === rawBaseSkuLower;
+    });
     if (directVariant?.sku) return String(directVariant.sku).trim();
   }
 
-  // 2. Locate parent product in CodPilot catalog
-  const cpProd = catalog.find(p => String(p?.sku || '').trim().toLowerCase() === baseSkuLower);
+  // 2. Locate parent product in CodPilot catalog (matches with or without spaces)
+  const cpProd = catalog.find(p => {
+    const ps = String(p?.sku || '').trim().toLowerCase();
+    const psSanitized = sanitizeParentSku(p?.sku).toLowerCase();
+    return ps === baseSkuLower || ps === rawBaseSkuLower || psSanitized === baseSkuLower;
+  });
   const variants = Array.isArray(cpProd?.variants) ? cpProd.variants : [];
   if (!cpProd || variants.length === 0) return baseSku;
 

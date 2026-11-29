@@ -4,7 +4,7 @@ import { Plus, Trash2, Edit2, Upload, Check, X, Layers, PlusCircle, MinusCircle,
 import ConfirmModal from './ConfirmModal';
 import { showToast } from '../../utils/toast';
 import { formatPrice } from '../../utils/formatUtils';
-import { buildCodPilotVariantSku, extractExportableColorVariants } from '../../utils/codpilotSku';
+import { buildCodPilotVariantSku, extractExportableColorVariants, sanitizeParentSku } from '../../utils/codpilotSku';
 import { supabase } from '../../lib/supabaseClient';
 import { uploadImageToR2 } from '../../services/imageService';
 import { IMAGE_FILE_ACCEPT, isSupportedImageFile, prepareImageForUpload } from '../../utils/imageUpload';
@@ -802,8 +802,8 @@ export default function StockTab({ products, onAddProduct, onUpdateProduct, onDe
       return;
     }
 
-    // 4. Validation: SKU (Obligatoire)
-    const cleanBarcode = (barcode || '').trim();
+    // 4. Validation: SKU (Obligatoire - normalize whitespace to hyphens for CodPilot compatibility)
+    const cleanBarcode = sanitizeParentSku(barcode);
     if (!cleanBarcode) {
       showToast("⚠️ الرجاء إدخال كود الـ SKU الخاص بالمنتج (SKU obligatoire)", 'warning');
       return;
@@ -1061,7 +1061,64 @@ export default function StockTab({ products, onAddProduct, onUpdateProduct, onDe
   // Selected supplier phone
   const selectedSupplierObj = suppliers.find(s => s.name === supplierName);
 
-  const handleExportCodPilotExcel = () => {
+  // Live CodPilot catalog SKU sync check (prevents blank Produit/SKU on new products & avoids Excel duplicates)
+  const [codpilotCatalog, setCodpilotCatalog] = useState({
+    loaded: false,
+    loading: false,
+    configured: false,
+    parentSkus: [],
+    variantSkus: []
+  });
+
+  const refreshCodPilotCatalogSkus = async () => {
+    if (stockMode !== 'livraison') return;
+    setCodpilotCatalog(prev => ({ ...prev, loading: true }));
+    try {
+      const secretToken = import.meta.env.VITE_ADMIN_PARCEL_SECRET || 'pyjama_dz_sec_99a8b7c6d5e4f3';
+      const res = await fetch('/api/codpilot?action=catalog-skus', {
+        headers: { 'x-admin-token': secretToken }
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data?.success) {
+        setCodpilotCatalog({
+          loaded: true,
+          loading: false,
+          configured: Boolean(data.configured),
+          parentSkus: Array.isArray(data.parentSkus) ? data.parentSkus : [],
+          variantSkus: Array.isArray(data.variantSkus) ? data.variantSkus : []
+        });
+        return;
+      }
+    } catch (err) {
+      console.warn('CodPilot catalog SKU check notice:', err);
+    }
+    setCodpilotCatalog(prev => ({ ...prev, loaded: true, loading: false }));
+  };
+
+  useEffect(() => {
+    if (stockMode === 'livraison' && isActive) {
+      refreshCodPilotCatalogSkus();
+    }
+  }, [stockMode, isActive]);
+
+  const cpParentSet = useMemo(() => new Set(codpilotCatalog.parentSkus.map(s => String(s).toLowerCase())), [codpilotCatalog.parentSkus]);
+  const cpVariantSet = useMemo(() => new Set(codpilotCatalog.variantSkus.map(s => String(s).toLowerCase())), [codpilotCatalog.variantSkus]);
+
+  const missingCodPilotProducts = useMemo(() => {
+    if (!codpilotCatalog.loaded || !codpilotCatalog.configured) return [];
+    return filteredProductsByMode.filter(p => {
+      const skuVal = sanitizeParentSku(p.sku || p.barcode);
+      if (!skuVal) return false;
+      if (!cpParentSet.has(skuVal.toLowerCase())) return true;
+      const variantsList = extractExportableColorVariants(p);
+      return variantsList.some(v => {
+        const vSku = buildCodPilotVariantSku(skuVal, v.color, v.size);
+        return vSku && !cpVariantSet.has(vSku.toLowerCase());
+      });
+    });
+  }, [filteredProductsByMode, codpilotCatalog.loaded, codpilotCatalog.configured, cpParentSet, cpVariantSet]);
+
+  const handleExportCodPilotExcel = ({ onlyMissing = false } = {}) => {
     const seenSkus = new Set();
     let skippedNoSku = 0;
     let exportedProducts = 0;
@@ -1070,14 +1127,22 @@ export default function StockTab({ products, onAddProduct, onUpdateProduct, onDe
       ['name', 'sku', 'description', 'min_price', 'min_stock', 'page_url', 'parent_sku', 'variant_name']
     ];
 
-    filteredProductsByMode.forEach(p => {
-      const skuVal = String(p.sku || p.barcode || '').trim();
+    const sourceList = (onlyMissing && codpilotCatalog.loaded && codpilotCatalog.configured)
+      ? missingCodPilotProducts
+      : filteredProductsByMode;
+
+    if (onlyMissing && codpilotCatalog.loaded && codpilotCatalog.configured && sourceList.length === 0) {
+      showToast('✅ جميع منتجات الموقع وألوانها ومقاساتها مرفوعة ومطابقة 100% في CodPilot!', 'success');
+      return;
+    }
+
+    sourceList.forEach(p => {
+      const skuVal = sanitizeParentSku(p.sku || p.barcode);
       if (!skuVal || seenSkus.has(skuVal.toLowerCase())) {
         if (!skuVal) skippedNoSku++;
         return;
       }
       seenSkus.add(skuVal.toLowerCase());
-      exportedProducts++;
 
       const cleanName = String(p.title || '').replace(/\r?\n/g, ' ').trim();
       const cleanDesc = String(p.description || '')
@@ -1087,22 +1152,33 @@ export default function StockTab({ products, onAddProduct, onUpdateProduct, onDe
       const minPrice = Math.max(0, Math.round(Number(p.price || 0)));
 
       const variantsList = extractExportableColorVariants(p);
+      const parentAlreadyInCp = onlyMissing && codpilotCatalog.loaded && codpilotCatalog.configured && cpParentSet.has(skuVal.toLowerCase());
 
       if (variantsList.length > 0) {
-        // Parent row (matches CodPilot Exemple template: T-Shirt -> TSHIRT)
-        rows.push([
-          cleanName,
-          skuVal,
-          cleanDesc,
-          undefined,
-          undefined,
-          'https://www.pyjama-dz.net',
-          undefined,
-          undefined
-        ]);
+        const variantsToExport = parentAlreadyInCp
+          ? variantsList.filter(v => {
+              const vSku = buildCodPilotVariantSku(skuVal, v.color, v.size);
+              return vSku && !cpVariantSet.has(vSku.toLowerCase());
+            })
+          : variantsList;
 
-        // Variant child rows (each Color / Size gets a deterministic unique SKU linked via parent_sku)
-        variantsList.forEach(v => {
+        if (variantsToExport.length === 0) return;
+        exportedProducts++;
+
+        if (!parentAlreadyInCp) {
+          rows.push([
+            cleanName,
+            skuVal,
+            cleanDesc,
+            undefined,
+            undefined,
+            'https://www.pyjama-dz.net',
+            undefined,
+            undefined
+          ]);
+        }
+
+        variantsToExport.forEach(v => {
           const baseVariantSku = buildCodPilotVariantSku(skuVal, v.color, v.size);
           let uniqueVariantSku = baseVariantSku;
           let dupIdx = 2;
@@ -1124,6 +1200,8 @@ export default function StockTab({ products, onAddProduct, onUpdateProduct, onDe
           ]);
         });
       } else {
+        if (parentAlreadyInCp) return;
+        exportedProducts++;
         const totalStock = Math.max(0, Number(p.stock || 0));
         rows.push([
           cleanName,
@@ -1144,7 +1222,6 @@ export default function StockTab({ products, onAddProduct, onUpdateProduct, onDe
     }
 
     const worksheet = XLSX.utils.aoa_to_sheet(rows);
-    // Force SKU (col 1) and parent_sku (col 6) cells to strict text strings (prevents scientific notation like 9.26823E+12)
     for (let r = 1; r < rows.length; r++) {
       [1, 6].forEach(c => {
         const cellRef = XLSX.utils.encode_cell({ r, c });
@@ -1169,10 +1246,11 @@ export default function StockTab({ products, onAddProduct, onUpdateProduct, onDe
     XLSX.utils.book_append_sheet(workbook, worksheet, 'Products');
 
     const dateStr = new Date().toISOString().slice(0, 10);
-    XLSX.writeFile(workbook, `codpilot_products_${dateStr}.xlsx`);
+    const filePrefix = onlyMissing ? 'codpilot_new_products' : 'codpilot_all_products';
+    XLSX.writeFile(workbook, `${filePrefix}_${dateStr}.xlsx`);
 
     showToast(
-      `✅ تم تحميل Excel (.xlsx) لـ ${exportedProducts} منتج (${exportedVariants} لون/مقاس) متطابق مع CodPilot!${skippedNoSku > 0 ? ` (تم تخطي ${skippedNoSku} بدون SKU)` : ''}`,
+      `✅ تم تحميل Excel (${exportedProducts} منتج جديد / ${exportedVariants} مقاس) جاهز للرفع في CodPilot بدون تكرار!${skippedNoSku > 0 ? ` (تم تخطي ${skippedNoSku} بدون SKU)` : ''}`,
       'success'
     );
   };
@@ -1212,13 +1290,22 @@ export default function StockTab({ products, onAddProduct, onUpdateProduct, onDe
             {stockMode === 'livraison' && (
               <button
                 type="button"
-                onClick={handleExportCodPilotExcel}
+                onClick={() => handleExportCodPilotExcel({ onlyMissing: missingCodPilotProducts.length > 0 })}
                 className="btn btn-secondary"
-                style={{ background: '#ECFDF5', color: '#047857', border: '1.5px solid #A7F3D0', fontWeight: 800 }}
-                title="تحميل كل المنتجات بأسمائها و SKU في ملف Excel (.xlsx) جاهز للرفع في CodPilot"
+                style={{
+                  background: missingCodPilotProducts.length > 0 ? '#FEF2F2' : '#ECFDF5',
+                  color: missingCodPilotProducts.length > 0 ? '#B91C1C' : '#047857',
+                  border: `1.5px solid ${missingCodPilotProducts.length > 0 ? '#FECACA' : '#A7F3D0'}`,
+                  fontWeight: 800
+                }}
+                title="تحميل المنتجات غير المرفوعة بعد في CodPilot فقط (لتفادي التكرار)"
               >
                 <Download size={17} />
-                <span>📤 تصدير لـ CodPilot (Excel)</span>
+                <span>
+                  {missingCodPilotProducts.length > 0
+                    ? `📥 تصدير الناقصة فقط لـ CodPilot (${missingCodPilotProducts.length})`
+                    : '📤 تصدير لـ CodPilot (Excel)'}
+                </span>
               </button>
             )}
             <button onClick={handleOpenNew} className="btn btn-primary">
@@ -1227,6 +1314,50 @@ export default function StockTab({ products, onAddProduct, onUpdateProduct, onDe
             </button>
           </div>
         </div>
+
+        {stockMode === 'livraison' && codpilotCatalog.loaded && codpilotCatalog.configured && missingCodPilotProducts.length > 0 && (
+          <div style={{
+            marginBottom: 20,
+            padding: '14px 18px',
+            borderRadius: '14px',
+            background: '#FFFBEB',
+            border: '1.5px solid #FDE68A',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: '14px',
+            flexWrap: 'wrap'
+          }}>
+            <div style={{ flex: 1, minWidth: '260px' }}>
+              <div style={{ fontWeight: 900, color: '#92400E', fontSize: '0.96rem', marginBottom: 4 }}>
+                ⚠️ تنبيه مهم: يوجد {missingCodPilotProducts.length} منتجات جديدة غير مضافة بعد في CodPilot!
+              </div>
+              <div style={{ fontSize: '0.84rem', color: '#78350F', lineHeight: 1.55 }}>
+                المنتجات الناقصة: <strong>{missingCodPilotProducts.map(p => p.title).join(' ، ')}</strong> — حمّل ملفها وارفعو في <strong>CodPilot &larr; Produits &larr; Importer</strong> باش يبان إسم المنتج والـ SKU في الطلبيات.
+              </div>
+            </div>
+            <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                onClick={() => handleExportCodPilotExcel({ onlyMissing: true })}
+                className="btn"
+                style={{ background: '#D97706', color: 'white', fontWeight: 800, padding: '9px 14px', borderRadius: '10px', display: 'flex', alignItems: 'center', gap: '6px' }}
+              >
+                <Download size={16} />
+                <span>تحميل الـ {missingCodPilotProducts.length} منتجات الناقصة فقط (.xlsx)</span>
+              </button>
+              <button
+                type="button"
+                onClick={refreshCodPilotCatalogSkus}
+                disabled={codpilotCatalog.loading}
+                className="btn"
+                style={{ background: 'white', color: '#92400E', border: '1px solid #FCD34D', fontWeight: 800, padding: '9px 12px', borderRadius: '10px' }}
+              >
+                {codpilotCatalog.loading ? '⏳ فحص...' : '🔄 تحديث الفحص'}
+              </button>
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Form Modal */}
