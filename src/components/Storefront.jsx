@@ -2288,30 +2288,37 @@ export default function Storefront({ products, orders = [], settings, onPlaceOrd
       ? [...raw]
       : [...DEFAULT_CATEGORIES];
 
+    const isCustomCatImg = (val) =>
+      typeof val === 'string' &&
+      val.trim() !== '' &&
+      !val.includes('images.unsplash.com') &&
+      !val.trim().startsWith('/categories/');
+
     if (!list.some(c => c.id === 'all')) {
-      list.unshift({ id: 'all', title: 'TOUT VOIR', icon: '', image: 'https://images.unsplash.com/photo-1548624313-0396c75e4b1a?w=300&q=80' });
+      list.unshift({ id: 'all', title: 'TOUT VOIR', icon: '', image: '' });
     }
     if (!list.some(c => c.id === 'hot_sale')) {
-      list.splice(1, 0, { id: 'hot_sale', title: 'HOT SALE / الأكثر مبيعاً', icon: '', badge: '🔥 Tendance' });
+      list.splice(1, 0, { id: 'hot_sale', title: 'HOT SALE / الأكثر مبيعاً', icon: '', badge: '🔥 Tendance', image: '' });
     }
     if (!list.some(c => c.id === 'promo')) {
-      list.push({ id: 'promo', title: '% SOLDES', icon: '🔥', image: 'https://images.unsplash.com/photo-1489987707025-afc232f7ea0f?w=300&q=80' });
+      list.push({ id: 'promo', title: '% SOLDES', icon: '', image: '' });
     }
 
     return list.map(c => {
+      const customImage = isCustomCatImg(c.image) ? c.image : '';
       if (c.id === 'all') {
-        return { ...c, title: c.title || 'TOUT VOIR', icon: '' };
+        return { ...c, title: c.title || 'TOUT VOIR', icon: '', image: customImage };
       }
       if (c.id === 'hot_sale') {
         const title = (!c.title || c.title === 'الأكثر مبيعاً (HOT SALE)' || c.title === '(HOT SALE) الأكثر مبيعاً') 
           ? 'HOT SALE / الأكثر مبيعاً' 
           : c.title;
-        return { ...c, title, icon: '', image: c.image || 'https://images.unsplash.com/photo-1515886657613-9f3515b0c78f?w=300&q=80' };
+        return { ...c, title, icon: '', image: customImage };
       }
       if (c.id === 'promo') {
-        return { ...c, title: c.title || '% SOLDES', icon: '', image: c.image || 'https://images.unsplash.com/photo-1489987707025-afc232f7ea0f?w=300&q=80' };
+        return { ...c, title: c.title || '% SOLDES', icon: '', image: customImage };
       }
-      return { ...c, icon: '' };
+      return { ...c, icon: '', image: customImage };
     });
   }, [settings?.categories, realtimeCategories]);
 
@@ -3806,28 +3813,31 @@ export default function Storefront({ products, orders = [], settings, onPlaceOrd
     const matchingCount = catProds.length;
 
     const categoryImage = useMemo(() => {
-      if (cat.image && typeof cat.image === 'string' && cat.image.trim()) {
-        return cat.image;
+      const isCustomImg = (val) =>
+        typeof val === 'string' &&
+        val.trim() !== '' &&
+        !val.includes('images.unsplash.com') &&
+        !val.trim().startsWith('/categories/');
+
+      if (isCustomImg(cat.image)) {
+        return cat.image.trim();
       }
-      if (cat.thumbnail && typeof cat.thumbnail === 'string' && cat.thumbnail.trim()) {
-        return cat.thumbnail;
+      if (isCustomImg(cat.thumbnail)) {
+        return cat.thumbnail.trim();
       }
 
-      const firstProd = catProds.length > 0 ? catProds[0] : null;
-      if (firstProd) {
-        if (firstProd.image && typeof firstProd.image === 'string') return firstProd.image;
-        if (Array.isArray(firstProd.images) && firstProd.images[0]) return firstProd.images[0];
+      for (const prod of catProds) {
+        if (!prod) continue;
+        if (Array.isArray(prod.images) && prod.images[0]) return prod.images[0];
+        if (typeof prod.image === 'string' && prod.image.trim()) return prod.image.trim();
+        if (Array.isArray(prod.colorVariants)) {
+          const cvWithImg = prod.colorVariants.find(cv => cv?.image);
+          if (cvWithImg?.image) return cvWithImg.image;
+        }
       }
 
-      const fallbacks = [
-        "https://images.unsplash.com/photo-1548624313-0396c75e4b1a?auto=format&fit=crop&q=80&w=1200",
-        "https://images.unsplash.com/photo-1550684848-fac1c5b4e853?auto=format&fit=crop&q=80&w=1200",
-        "https://images.unsplash.com/photo-1539109136881-3be0616acf4b?auto=format&fit=crop&q=80&w=1200",
-        "https://images.unsplash.com/photo-1578632767115-351597cf2477?auto=format&fit=crop&q=80&w=1200"
-      ];
-
-      return fallbacks[idx % fallbacks.length];
-    }, [cat, catProds, idx]);
+      return '';
+    }, [cat, catProds]);
 
     const getEditorialMeta = () => {
       const cId = (cat.id || '').toLowerCase();
@@ -3892,12 +3902,16 @@ export default function Storefront({ products, orders = [], settings, onPlaceOrd
 
         {/* Center: Square Frame for Photo (Full Picture Visible Without Dark Overlays) */}
         <div className="mazyoud-framed-image-box">
-          <img 
-            src={categoryImage} 
-            alt={cat.title || cat.name} 
-            className="mazyoud-framed-cat-img"
-            loading="lazy"
-          />
+          {categoryImage ? (
+            <img 
+              src={categoryImage} 
+              alt={cat.title || cat.name} 
+              className="mazyoud-framed-cat-img"
+              loading="lazy"
+            />
+          ) : (
+            <div className="luxury-shimmer-box" style={{ width: '100%', height: '100%', minHeight: '260px' }} />
+          )}
         </div>
 
         {/* Bottom: Découvrir CTA Button */}
@@ -4786,14 +4800,28 @@ export default function Storefront({ products, orders = [], settings, onPlaceOrd
                     {visibleCategoriesList.filter(cat => cat && cat.id !== 'all').length > 0 ? (
                       visibleCategoriesList
                         .filter(cat => cat && cat.id !== 'all')
-                        .map((cat, idx) => {
+                        .map((cat) => {
                           const catTitle = cat.name || cat.title || 'قسم';
-                          const catImg = cat.image || cat.thumbnail || (
-                            idx % 4 === 0 ? "https://images.unsplash.com/photo-1512436991641-6745cdb1723f?auto=format&fit=crop&q=80&w=600" :
-                            idx % 4 === 1 ? "https://images.unsplash.com/photo-1550684848-fac1c5b4e853?auto=format&fit=crop&q=80&w=600" :
-                            idx % 4 === 2 ? "https://images.unsplash.com/photo-1539109136881-3be0616acf4b?auto=format&fit=crop&q=80&w=600" :
-                            "https://images.unsplash.com/photo-1578632767115-351597cf2477?auto=format&fit=crop&q=80&w=600"
-                          );
+                          const isCustomImg = (val) =>
+                            typeof val === 'string' &&
+                            val.trim() !== '' &&
+                            !val.includes('images.unsplash.com') &&
+                            !val.trim().startsWith('/categories/');
+                          let catImg = isCustomImg(cat.image)
+                            ? cat.image.trim()
+                            : (isCustomImg(cat.thumbnail) ? cat.thumbnail.trim() : '');
+                          if (!catImg) {
+                            const catProds = getProductsForCategory(cat);
+                            for (const prod of catProds) {
+                              if (!prod) continue;
+                              if (Array.isArray(prod.images) && prod.images[0]) { catImg = prod.images[0]; break; }
+                              if (typeof prod.image === 'string' && prod.image.trim()) { catImg = prod.image.trim(); break; }
+                              if (Array.isArray(prod.colorVariants)) {
+                                const cvWithImg = prod.colorVariants.find(cv => cv?.image);
+                                if (cvWithImg?.image) { catImg = cvWithImg.image; break; }
+                              }
+                            }
+                          }
 
                           return (
                             <div 
@@ -4807,12 +4835,16 @@ export default function Storefront({ products, orders = [], settings, onPlaceOrd
                               }}
                             >
                               <div className="stitch-cat-img-box">
-                                <img 
-                                  src={catImg} 
-                                  alt={catTitle} 
-                                  className="stitch-cat-img" 
-                                  loading="lazy" 
-                                />
+                                {catImg ? (
+                                  <img 
+                                    src={catImg} 
+                                    alt={catTitle} 
+                                    className="stitch-cat-img" 
+                                    loading="lazy" 
+                                  />
+                                ) : (
+                                  <div className="luxury-shimmer-box" style={{ width: '100%', height: '100%', minHeight: '100px' }} />
+                                )}
                               </div>
                               <span className="stitch-cat-label">{catTitle}</span>
                             </div>

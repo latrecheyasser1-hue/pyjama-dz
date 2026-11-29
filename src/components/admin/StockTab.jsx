@@ -1963,9 +1963,15 @@ export default function StockTab({ products, onAddProduct, onUpdateProduct, onDe
         {(selectedViewCategory === null && searchQuery.trim() === '' && stockMode !== 'boutique') ? (
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(200px, 1fr))', gap: '20px' }}>
             {selectableCategories.map(cat => {
-              const count = filteredProductsByMode.filter(p => {
+              const catMatchingProds = filteredProductsByMode.filter(p => {
                 return getProductCategoryGroupId(p.category, categoriesList) === cat.id;
-              }).length;
+              });
+              const count = catMatchingProds.length;
+              const customImg = (typeof cat.image === 'string' && cat.image.trim() !== '' && !cat.image.includes('images.unsplash.com') && !cat.image.trim().startsWith('/categories/'))
+                ? cat.image.trim()
+                : '';
+              const firstProd = catMatchingProds.find(p => (Array.isArray(p?.images) && p.images[0]) || p?.image || (Array.isArray(p?.colorVariants) && p.colorVariants.some(cv => cv?.image)));
+              const resolvedThumb = customImg || firstProd?.images?.[0] || firstProd?.image || firstProd?.colorVariants?.find(cv => cv?.image)?.image || '';
               return (
                 <div
                   key={cat.id}
@@ -1979,8 +1985,8 @@ export default function StockTab({ products, onAddProduct, onUpdateProduct, onDe
                   onMouseOut={(e) => { e.currentTarget.style.transform = 'translateY(0)'; e.currentTarget.style.boxShadow = '0 4px 6px rgba(0,0,0,0.05)'; }}
                 >
                   <div style={{ width: '80px', height: '80px', borderRadius: '16px', overflow: 'hidden', border: '1px solid #E2E8F0', background: '#F8FAFC', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                    {cat.image ? (
-                      <img src={cat.image} alt={cat.title} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                    {resolvedThumb ? (
+                      <img src={resolvedThumb} alt={cat.title} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
                     ) : (
                       <Tag size={32} color="#800020" />
                     )}

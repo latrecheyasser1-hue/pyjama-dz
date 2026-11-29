@@ -1084,11 +1084,13 @@ async function checkAndSendProductPhotos(toPhone, messageText, products) {
 
   // Fallback if no images found in target products
   if (matchedImages.length === 0 && products.length > 0) {
-    const p = products[0];
-    matchedImages.push({
-      url: "https://images.unsplash.com/photo-1548624313-0396c75e4b1a?auto=format&fit=crop&w=800&q=80",
+    const p = products.find(pr => Array.isArray(pr?.images) && pr.images[0] && pr.images[0].startsWith('http')) || products[0];
+    if (p?.images?.[0]?.startsWith('http')) {
+      matchedImages.push({
+        url: p.images[0],
       caption: `${p.title || 'Ø¨ÙŠØ¬Ø§Ù…Ø§Øª ÙØ§Ø®Ø±Ø©'} - Ø§Ù„Ø³Ø¹Ø±: ${p.price || 3200} Ø¯Ø¬`
     });
+    }
   }
 
   if (matchedImages.length > 0) {

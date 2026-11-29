@@ -17,17 +17,27 @@ export default function CategoriesTab({ settings, onUpdateSettings, products = [
     }
     if (!Array.isArray(parsed)) parsed = DEFAULT_CATEGORIES;
 
-    let list = [...parsed];
+    const isCustomCatImage = (val) =>
+      typeof val === 'string' &&
+      val.trim() !== '' &&
+      !val.includes('images.unsplash.com') &&
+      !val.trim().startsWith('/categories/');
+
+    let list = parsed.map(c => ({
+      ...c,
+      icon: '',
+      image: isCustomCatImage(c?.image) ? c.image : ''
+    }));
     // Ensure all, hot_sale, and promo are present in the list
     if (!list.some(c => c.id === 'all')) {
-      list.unshift({ id: 'all', title: 'TOUT VOIR', icon: '', image: 'https://images.unsplash.com/photo-1548624313-0396c75e4b1a?w=300&q=80' });
+      list.unshift({ id: 'all', title: 'TOUT VOIR', icon: '', image: '' });
     }
     if (!list.some(c => c.id === 'hot_sale')) {
       const allIndex = list.findIndex(c => c.id === 'all');
-      list.splice(allIndex + 1, 0, { id: 'hot_sale', title: 'HOT SALE / الأكثر مبيعاً', icon: '', image: 'https://images.unsplash.com/photo-1515886657613-9f3515b0c78f?w=300&q=80' });
+      list.splice(allIndex + 1, 0, { id: 'hot_sale', title: 'HOT SALE / الأكثر مبيعاً', icon: '', image: '' });
     }
     if (!list.some(c => c.id === 'promo')) {
-      list.push({ id: 'promo', title: '% SOLDES', icon: '', image: 'https://images.unsplash.com/photo-1489987707025-afc232f7ea0f?w=300&q=80' });
+      list.push({ id: 'promo', title: '% SOLDES', icon: '', image: '' });
     }
     return list;
   };
@@ -373,11 +383,17 @@ export default function CategoriesTab({ settings, onUpdateSettings, products = [
               const isProtected = isHotSale || isPromo;
               const isEditing = editingIndex === index;
               
-              const productCount = isHotSale
-                ? products.filter(p => p.isHotSale || p.badge === 'HOT SALE' || (p.totalSales && p.totalSales > 0)).length || products.length
+              const matchingProducts = isHotSale
+                ? (products.filter(p => p.isHotSale || p.badge === 'HOT SALE' || (p.totalSales && p.totalSales > 0)).length > 0
+                    ? products.filter(p => p.isHotSale || p.badge === 'HOT SALE' || (p.totalSales && p.totalSales > 0))
+                    : products)
                 : isPromo
-                  ? products.filter(p => p.oldPrice && Number(p.oldPrice) > Number(p.price || 0)).length
-                  : products.filter(p => p.category === cat.id).length;
+                  ? products.filter(p => p.oldPrice && Number(p.oldPrice) > Number(p.price || 0))
+                  : products.filter(p => p.category === cat.id);
+              const productCount = matchingProducts.length;
+              const firstProdWithImg = matchingProducts.find(p => (Array.isArray(p?.images) && p.images[0]) || p?.image || (Array.isArray(p?.colorVariants) && p.colorVariants.some(cv => cv?.image)));
+              const autoFirstProdImg = firstProdWithImg?.images?.[0] || firstProdWithImg?.image || firstProdWithImg?.colorVariants?.find(cv => cv?.image)?.image || '';
+              const displayThumb = cat.image || autoFirstProdImg;
 
               return (
                 <div
@@ -411,8 +427,8 @@ export default function CategoriesTab({ settings, onUpdateSettings, products = [
                         alignItems: 'center',
                         justifyContent: 'center'
                       }}>
-                        {editImage ? (
-                          <img src={editImage} alt="Edit" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                        {(editImage || autoFirstProdImg) ? (
+                          <img src={editImage || autoFirstProdImg} alt="Edit" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
                         ) : (
                           <ImageIcon size={22} color="#94A3B8" />
                         )}
@@ -427,27 +443,47 @@ export default function CategoriesTab({ settings, onUpdateSettings, products = [
                           className="form-input"
                           style={{ fontWeight: 700 }}
                         />
-                        <label style={{
-                          background: '#F1F5F9',
-                          border: '1px solid #CBD5E1',
-                          padding: '6px 12px',
-                          borderRadius: '8px',
-                          fontSize: '0.78rem',
-                          fontWeight: 700,
-                          cursor: 'pointer',
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          gap: '6px',
-                          width: 'fit-content'
-                        }}>
-                          <Upload size={14} /> {editImage ? 'تغيير صورة القسم' : 'رفع صورة من الجهاز'}
-                          <input
-                            type="file"
-                            accept={IMAGE_FILE_ACCEPT}
-                            onChange={(e) => handleImageFileUpload(e, true)}
-                            style={{ display: 'none' }}
-                          />
-                        </label>
+                        <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
+                          <label style={{
+                            background: '#F1F5F9',
+                            border: '1px solid #CBD5E1',
+                            padding: '6px 12px',
+                            borderRadius: '8px',
+                            fontSize: '0.78rem',
+                            fontWeight: 700,
+                            cursor: 'pointer',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '6px',
+                            width: 'fit-content'
+                          }}>
+                            <Upload size={14} /> {editImage ? 'تغيير صورة القسم' : 'رفع صورة خاصة للقسم'}
+                            <input
+                              type="file"
+                              accept={IMAGE_FILE_ACCEPT}
+                              onChange={(e) => handleImageFileUpload(e, true)}
+                              style={{ display: 'none' }}
+                            />
+                          </label>
+                          {editImage && (
+                            <button
+                              type="button"
+                              onClick={() => setEditImage('')}
+                              style={{
+                                background: '#FEF2F2',
+                                color: '#B91C1C',
+                                border: '1px solid #FECACA',
+                                padding: '6px 10px',
+                                borderRadius: '8px',
+                                fontSize: '0.75rem',
+                                fontWeight: 700,
+                                cursor: 'pointer'
+                              }}
+                            >
+                              استعمال صورة أول منتج تلقائياً
+                            </button>
+                          )}
+                        </div>
                       </div>
 
                       <div style={{ display: 'flex', gap: '6px' }}>
@@ -486,9 +522,9 @@ export default function CategoriesTab({ settings, onUpdateSettings, products = [
                           overflow: 'hidden',
                           position: 'relative'
                         }}>
-                          {cat.image ? (
+                          {displayThumb ? (
                             <img 
-                              src={cat.image} 
+                              src={displayThumb} 
                               alt={cat.title} 
                               style={{ width: '100%', height: '100%', objectFit: 'cover' }} 
                               onError={(e) => {

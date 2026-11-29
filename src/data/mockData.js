@@ -1,11 +1,11 @@
 export const DEFAULT_CATEGORIES = [
-  { id: 'all', title: 'TOUT VOIR', icon: '✨', image: 'https://images.unsplash.com/photo-1548624313-0396c75e4b1a?w=400&q=80' },
-  { id: 'hot_sale', title: 'الأكثر مبيعاً (HOT SALE)', icon: '🔥', badge: '🔥 Tendance', image: 'https://images.unsplash.com/photo-1515886657613-9f3515b0c78f?w=400&q=80' },
-  { id: 'jbeb-qatifa-mv2fahl5', title: 'DJEBBA KATIFA', icon: '👑', badge: '✨ Collection Royale', image: 'https://images.unsplash.com/photo-1550684848-fac1c5b4e853?w=400&q=80' },
-  { id: 'pyjamas-95', title: 'pyjamas', icon: '☁️', badge: '🌸 Confort Absolu', image: 'https://images.unsplash.com/photo-1548624313-0396c75e4b1a?w=400&q=80' },
-  { id: 'pantoufl-mv2f89yh', title: 'PANTOUFL', icon: '🧸', badge: '❄️ Cocooning', image: 'https://images.unsplash.com/photo-1543163521-1bf539c55dd2?w=400&q=80' },
-  { id: 'shoes-3', title: 'BASQUET', icon: '👟', badge: '⚡ Tendance', image: 'https://images.unsplash.com/photo-1542291026-7eec264c27ff?w=400&q=80' },
-  { id: 'promo', title: '% SOLDES', icon: '🏷️', badge: '🏷️ Offres Limitées', image: 'https://images.unsplash.com/photo-1489987707025-afc232f7ea0f?w=400&q=80' }
+  { id: 'all', title: 'TOUT VOIR', icon: '', image: '' },
+  { id: 'hot_sale', title: 'الأكثر مبيعاً (HOT SALE)', icon: '', badge: '🔥 Tendance', image: '' },
+  { id: 'jbeb-qatifa-mv2fahl5', title: 'DJEBBA KATIFA', icon: '', badge: '✨ Collection Royale', image: '' },
+  { id: 'pyjamas-95', title: 'pyjamas', icon: '', badge: '🌸 Confort Absolu', image: '' },
+  { id: 'pantoufl-mv2f89yh', title: 'PANTOUFL', icon: '', badge: '❄️ Cocooning', image: '' },
+  { id: 'shoes-3', title: 'BASQUET', icon: '', badge: '⚡ Tendance', image: '' },
+  { id: 'promo', title: '% SOLDES', icon: '', badge: '🏷️ Offres Limitées', image: '' }
 ];
 
 export const INITIAL_SUPPLIERS = [
