@@ -6,6 +6,7 @@ import { sanitizeAlgerianPhone, isValidAlgerianPhone } from '../utils/phoneUtils
 import { ShoppingBag, ArrowRight, MapPin, Trash2, Check, Search, Phone, ShoppingCart } from 'lucide-react';
 import { Helmet } from 'react-helmet-async';
 import { formatPrice } from '../utils/formatUtils';
+import { trackMetaAddToCart, trackMetaPurchase } from '../utils/metaPixel';
 
 const getProductCategoryGroupId = (prodCategory, categoriesList) => {
   if (!Array.isArray(categoriesList)) return prodCategory;
@@ -235,6 +236,14 @@ export default function GrosStorefront({ products, settings, onPlaceOrder, onGoT
       [product.id]: { qty: minQtyGros, selectedColors: {} }
     }));
 
+    trackMetaAddToCart({
+      product,
+      quantity: qty,
+      unitPrice: activePrice,
+      variantColor: selectedColors.join(', '),
+      size: 'Série'
+    });
+
     showToast(`🛒 تمت إضافة ${qty} ${serieConfig ? 'سيري' : 'قطعة'} إلى سلة الجملة بنجاح!`, 'success');
   };
 
@@ -246,7 +255,7 @@ export default function GrosStorefront({ products, settings, onPlaceOrder, onGoT
     return cartItems.reduce((acc, it) => acc + (it.total || 0), 0);
   }, [cartItems]);
 
-  const handleSubmitOrder = (e) => {
+    const handleSubmitOrder = async (e) => {
     e.preventDefault();
     if (cartItems.length === 0) {
       showToast("⚠️ سلة التسوق فارغة!", 'warning');
@@ -288,7 +297,18 @@ export default function GrosStorefront({ products, settings, onPlaceOrder, onGoT
       archived: false
     };
 
-    onPlaceOrder(newOrder);
+    const placed = await onPlaceOrder(newOrder);
+    if (placed === null) {
+      showToast("❌ تعذر تسجيل الطلبية حالياً، يرجى المحاولة مرة أخرى.", 'error');
+      return;
+    }
+
+    trackMetaPurchase({
+      orderId: placed?.id,
+      items: newOrder.items,
+      value: cartTotal
+    });
+
     setOrderSuccess(true);
     setCartItems([]);
     setCheckoutName('');

@@ -20,6 +20,7 @@ import { useUser, useClerk } from '@clerk/clerk-react';
 import { formatPrice } from '../utils/formatUtils';
 import { IMAGE_FILE_ACCEPT, isSupportedImageFile, prepareImageForUpload } from '../utils/imageUpload';
 import { buildCategoryPath, buildProductPath, parseStorefrontUrl } from '../utils/storeUrl';
+import { trackMetaAddToCart, trackMetaPurchase } from '../utils/metaPixel';
 const findCategoryMatch = (prodCategory, categoriesList) => {
   if (!prodCategory || !Array.isArray(categoriesList)) return null;
   const pCat = String(prodCategory).toLowerCase().trim();
@@ -3368,6 +3369,14 @@ export default function Storefront({ products, orders = [], settings, onPlaceOrd
       setCartItems([...cartItems, newItem]);
     }
 
+    trackMetaAddToCart({
+      product,
+      quantity: defaultQty,
+      unitPrice: product.price,
+      variantColor: defaultColor,
+      size: defaultSize
+    });
+
     setIsCartOpen(true);
     setCheckoutStep(false);
     setOrderSuccess(false);
@@ -3737,6 +3746,12 @@ export default function Storefront({ products, orders = [], settings, onPlaceOrd
       showToast("❌ تعذر تسجيل الطلبية حالياً، يرجى المحاولة مرة أخرى.", 'error');
       return null;
     }
+
+    trackMetaPurchase({
+      orderId: result?.id || newOrder.id,
+      items: orderItems,
+      value: subtotal
+    });
 
     justSubmittedOrderRef.current = true;
     hasInteractedWithFormRef.current = false;

@@ -7,6 +7,7 @@ import { showToast } from './utils/toast';
 import { playNotificationSound } from './utils/audio';
 import { INITIAL_PRODUCTS, DEFAULT_CATEGORIES, INITIAL_SETTINGS } from './data/mockData';
 import { parseStorefrontUrl } from './utils/storeUrl';
+import { trackMetaPageView } from './utils/metaPixel';
 
 const isSubdomainAdmin = typeof window !== 'undefined' && window.location.hostname.toLowerCase().startsWith('admin.');
 const isMainProductionDomain = typeof window !== 'undefined' && (window.location.hostname.toLowerCase() === 'pyjama-dz.net' || window.location.hostname.toLowerCase() === 'www.pyjama-dz.net');
@@ -1721,6 +1722,10 @@ export default function App() {
     window.history.pushState({}, '', path);
     setCurrentPath(path);
   };
+
+  useEffect(() => {
+    trackMetaPageView(currentPath);
+  }, [currentPath]);
 
   const cleanPath = (currentPath || '/').toLowerCase().replace(/\/+$/, '') || '/';
   const isAdminRoute = isSubdomainAdmin || (!isMainProductionDomain && cleanPath.startsWith('/admin'));
