@@ -7,6 +7,7 @@ import {
 import { supabase } from '../lib/supabaseClient';
 import { INITIAL_PRODUCTS } from '../data/mockData';
 import { IMAGE_FILE_ACCEPT, isSupportedImageFile, prepareImageForUpload } from '../utils/imageUpload';
+import { uploadImageToR2 } from '../services/imageService';
 
 export default function ExchangeModal({ 
   isOpen, 
@@ -162,6 +163,11 @@ export default function ExchangeModal({
       });
       setPhotoPreview(compressedBase64);
       setProductPhoto(compressedBase64);
+      uploadImageToR2(compressedBase64, 'uploads').then(r2Url => {
+        if (r2Url && r2Url !== compressedBase64) {
+          setProductPhoto(r2Url);
+        }
+      }).catch(() => {});
     } catch (err) {
       console.error('Exchange photo upload failed:', err);
       showToast?.('❌ تعذرت قراءة هذه الصورة، يرجى المحاولة بصورة أخرى', 'error');
@@ -679,6 +685,12 @@ export default function ExchangeModal({
 
     setIsSubmitting(true);
     try {
+      let hostedProductPhoto = productPhoto || '';
+      if (typeof hostedProductPhoto === 'string' && hostedProductPhoto.startsWith('data:image/')) {
+        hostedProductPhoto = await uploadImageToR2(hostedProductPhoto, 'uploads', { strict: true });
+        setProductPhoto(hostedProductPhoto);
+      }
+
       const effectiveCompany = originalOrderFound?.deliveryCompany || 'zrexpress';
       const effectiveWilaya = originalOrderFound?.wilaya || '02 - Chlef';
       const effectiveCommune = originalOrderFound?.commune || 'Chlef';
@@ -704,7 +716,7 @@ export default function ExchangeModal({
           refundDue: effectiveRefundDue,
           baridiMobRip: baridiMobRip,
           reason: reason === 'أخرى (اكتب السبب أدناه)' ? customReason : reason,
-          productPhoto: productPhoto,
+          productPhoto: hostedProductPhoto,
           deliveryCompany: effectiveCompany,
           agreedToReturnTerms: true,
           stockManagerPhone: stockManagerPhone
@@ -794,7 +806,7 @@ export default function ExchangeModal({
           refundDue: isRefundDue ? refundAmount : 0,
           baridiMobRip: isRefundDue ? baridiMobRip : null,
           reason: reason === 'أخرى (اكتب السبب أدناه)' ? customReason : reason,
-          productPhoto: productPhoto
+          productPhoto: hostedProductPhoto
         };
 
         const exchangeItemsWithMeta = [

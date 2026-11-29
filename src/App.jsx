@@ -846,6 +846,15 @@ export default function App() {
         sanitized[col] = orderObj[col];
       }
     });
+    if (Array.isArray(sanitized.items)) {
+      sanitized.items = sanitized.items.map(it => {
+        if (!it || typeof it !== 'object') return it;
+        const cleaned = { ...it };
+        if (isInlineDataImage(cleaned.image)) cleaned.image = '';
+        if (isInlineDataImage(cleaned.productPhoto)) cleaned.productPhoto = '';
+        return cleaned;
+      });
+    }
     return sanitized;
   };
 
