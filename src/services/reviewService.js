@@ -1,4 +1,5 @@
 import { supabase } from '../lib/supabaseClient.js';
+import { fetchPublicStoreBootstrap, isPublicStoreVisitor } from '../utils/publicBootstrap.js';
 
 // Initial realistic Algerian customer reviews to give the store social proof and trust
 export const DEFAULT_INITIAL_REVIEWS = [
@@ -112,7 +113,22 @@ export const saveReviews = async (reviewsList) => {
   }
 };
 
-// Fetch latest reviews from Supabase with 5-minute TTL cache & request deduplication
+// Seed in-memory & localStorage reviews cache from Edge bootstrap bundle (0 direct Supabase egress)
+export const seedReviewsCache = (remoteReviews) => {
+  const effectiveList = (Array.isArray(remoteReviews) && remoteReviews.length > 0)
+    ? remoteReviews
+    : getLocalReviews();
+  const ts = Date.now();
+  memoryReviewsCache = effectiveList;
+  memoryReviewsFetchedAt = ts;
+  try {
+    localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(effectiveList));
+    localStorage.setItem(LOCAL_STORAGE_TS_KEY, String(ts));
+  } catch {}
+  return effectiveList;
+};
+
+// Fetch latest reviews from Edge bootstrap (public) or Supabase (admin/fallback) with 5-minute TTL cache & deduplication
 export const fetchReviews = async ({ force = false } = {}) => {
   const now = Date.now();
   if (!force && memoryReviewsCache && (now - memoryReviewsFetchedAt < REVIEWS_CACHE_TTL_MS)) {
@@ -138,6 +154,13 @@ export const fetchReviews = async ({ force = false } = {}) => {
 
   inFlightReviewsPromise = (async () => {
     try {
+      if (!force && isPublicStoreVisitor()) {
+        const edgeBundle = await fetchPublicStoreBootstrap();
+        if (edgeBundle) {
+          return seedReviewsCache(edgeBundle.reviews);
+        }
+      }
+
       if (supabase) {
         const { data } = await supabase
           .from('settings')
@@ -152,16 +175,10 @@ export const fetchReviews = async ({ force = false } = {}) => {
           } catch {}
 
           if (Array.isArray(remoteReviews) && remoteReviews.length > 0) {
-            const ts = Date.now();
-            memoryReviewsCache = remoteReviews;
-            memoryReviewsFetchedAt = ts;
-            try {
-              localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(remoteReviews));
-              localStorage.setItem(LOCAL_STORAGE_TS_KEY, String(ts));
-            } catch {}
-            return remoteReviews;
+            return seedReviewsCache(remoteReviews);
           }
         }
+        return seedReviewsCache(null);
       }
     } catch (e) {
       console.error('Error fetching remote reviews:', e);

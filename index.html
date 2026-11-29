@@ -218,10 +218,11 @@
     <script>
       // 🚀 Auto-bust stale localStorage products & categories on deployment
       try {
-        var APP_DEPLOY_VER = '2026_10_11_LIVE_STALE_BUST';
+        var APP_DEPLOY_VER = '2026_11_29_R2_CLEAN_V2';
         if (localStorage.getItem('pyjama_deploy_ver') !== APP_DEPLOY_VER) {
           localStorage.removeItem('pyjama_products_cache');
           localStorage.removeItem('pyjama_products_cache_time');
+          localStorage.removeItem('pyjama_bootstrap_cache_time');
           localStorage.removeItem('pyjama_dz_categories_cache');
           localStorage.removeItem('pyjama_settings_cache');
           localStorage.setItem('pyjama_deploy_ver', APP_DEPLOY_VER);

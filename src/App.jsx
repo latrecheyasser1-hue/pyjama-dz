@@ -7,6 +7,8 @@ import { playNotificationSound } from './utils/audio';
 import { INITIAL_PRODUCTS, DEFAULT_CATEGORIES, INITIAL_SETTINGS } from './data/mockData';
 import { parseStorefrontUrl } from './utils/storeUrl';
 import { trackMetaPageView } from './utils/metaPixel';
+import { fetchPublicStoreBootstrap } from './utils/publicBootstrap';
+import { seedReviewsCache } from './services/reviewService';
 
 const isSubdomainAdmin = typeof window !== 'undefined' && window.location.hostname.toLowerCase().startsWith('admin.');
 const isMainProductionDomain = typeof window !== 'undefined' && (window.location.hostname.toLowerCase() === 'pyjama-dz.net' || window.location.hostname.toLowerCase() === 'www.pyjama-dz.net');
@@ -42,6 +44,19 @@ const GrosStorefront = lazyWithRetry(() => import('./components/GrosStorefront')
 const EmballagePOS = lazyWithRetry(() => import('./components/EmballagePOS'));
 const AliOwnerDashboard = lazyWithRetry(() => import('./components/AliOwnerDashboard'));
 
+const isInlineDataImage = (val) => typeof val === 'string' && val.trim().startsWith('data:image/');
+
+const sanitizeColorVariantsImages = (variants) => {
+  if (!Array.isArray(variants)) return [];
+  return variants.map(cv => {
+    if (!cv || typeof cv !== 'object') return cv;
+    if (isInlineDataImage(cv.image)) {
+      return { ...cv, image: '' };
+    }
+    return cv;
+  });
+};
+
 export const normalizeProduct = (p) => {
   if (!p) return p;
   let meta = {};
@@ -63,10 +78,16 @@ export const normalizeProduct = (p) => {
     try { colorVariants = JSON.parse(colorVariants); } catch (e) { colorVariants = []; }
   }
 
+  const cleanImages = Array.isArray(p.images)
+    ? p.images.filter(img => typeof img === 'string' && !isInlineDataImage(img))
+    : p.images;
+
   return {
     ...p,
+    ...(Array.isArray(cleanImages) ? { images: cleanImages } : {}),
+    ...(isInlineDataImage(p.image) ? { image: '' } : {}),
     sku: p.sku || p.barcode || '',
-    colorVariants: Array.isArray(colorVariants) ? colorVariants : [],
+    colorVariants: sanitizeColorVariantsImages(Array.isArray(colorVariants) ? colorVariants : []),
     isHidden,
     is_hidden: isHidden,
     isActiveOnWebsite,
@@ -259,8 +280,8 @@ export default function App() {
     }
 
     const handleVisibilityChange = () => {
-      // Throttled single orders refresh when returning to an admin tab (max once per 20s)
-      if (!document.hidden && checkIsAdminPath() && (Date.now() - lastOrdersFetchAtRef.current > 20000)) {
+      // Throttled single orders refresh when returning to an admin tab (max once per 60s; Realtime channel already streams live updates)
+      if (!document.hidden && checkIsAdminPath() && (Date.now() - lastOrdersFetchAtRef.current > 60000)) {
         fetchData('orders', setOrders);
       }
     };
@@ -305,24 +326,82 @@ export default function App() {
     };
   }, []);
 
+  const fetchPublicBootstrap = async () => {
+    const isLocalHost = typeof window !== 'undefined' && /^(localhost|127\.0\.0\.1)$/i.test(window.location.hostname);
+    let hasRecentLocalMutation = false;
+    try {
+      const mutAt = Number(localStorage.getItem('pyjama_products_local_mutation_at') || 0);
+      hasRecentLocalMutation = Boolean(mutAt && (Date.now() - mutAt < 60000));
+    } catch {}
+
+    // Instant zero-network render if browser bootstrap cache is fresh (<90s)
+    if (!isLocalHost && !hasRecentLocalMutation) {
+      try {
+        const bootTime = Number(localStorage.getItem('pyjama_bootstrap_cache_time') || 0);
+        const cachedProds = localStorage.getItem('pyjama_products_cache');
+        const cachedSettings = localStorage.getItem('pyjama_settings_cache');
+        if (bootTime && (Date.now() - bootTime < 90000) && cachedProds && cachedSettings) {
+          const parsedProds = JSON.parse(cachedProds);
+          if (Array.isArray(parsedProds) && parsedProds.length > 0) {
+            setProducts(parsedProds.map(normalizeProduct));
+            return;
+          }
+        }
+      } catch {}
+
+      const edgeBundle = await fetchPublicStoreBootstrap();
+      if (edgeBundle && Array.isArray(edgeBundle.products)) {
+        const now = Date.now();
+        const normalizedList = edgeBundle.products.map(normalizeProduct);
+        setProducts(normalizedList);
+        try {
+          localStorage.setItem('pyjama_products_cache', JSON.stringify(normalizedList));
+          localStorage.setItem('pyjama_products_cache_time', String(now));
+          localStorage.setItem('pyjama_bootstrap_cache_time', String(now));
+        } catch {}
+
+        if (edgeBundle.settings && typeof edgeBundle.settings === 'object') {
+          setSettings(prev => {
+            const merged = { ...prev, ...edgeBundle.settings };
+            if (!merged.categories || !Array.isArray(merged.categories) || merged.categories.length === 0) {
+              merged.categories = DEFAULT_CATEGORIES;
+            }
+            try { localStorage.setItem('pyjama_settings_cache', JSON.stringify(merged)); } catch {}
+            return merged;
+          });
+        }
+
+        seedReviewsCache(edgeBundle.reviews);
+        return;
+      }
+    }
+
+    await Promise.all([
+      fetchData('products', setProducts),
+      fetchSettings()
+    ]);
+  };
+
   const fetchInitialData = async () => {
     setTimeout(() => setLoading(false), 100);
 
     const isAdmin = checkIsAdminPath();
 
+    if (!isAdmin) {
+      fetchPublicBootstrap().then(() => setLoading(false)).catch(err => {
+        console.error('Public bootstrap error:', err);
+      });
+      return;
+    }
+
+    adminBackofficeLoadedRef.current = true;
     const initialFetches = [
       fetchData('products', setProducts),
-      fetchSettings()
+      fetchSettings(),
+      fetchData('orders', setOrders),
+      fetchData('suppliers', setSuppliers),
+      fetchData('expenses', setExpenses)
     ];
-
-    if (isAdmin) {
-      adminBackofficeLoadedRef.current = true;
-      initialFetches.push(
-        fetchData('orders', setOrders),
-        fetchData('suppliers', setSuppliers),
-        fetchData('expenses', setExpenses)
-      );
-    }
 
     Promise.all(initialFetches).then(() => setLoading(false)).catch(err => {
       console.error('Initial data fetch error:', err);
@@ -500,9 +579,10 @@ export default function App() {
       (async () => {
         try {
           const sanitizedProd = sanitizeProductForDb(normalized);
-          const { data, error } = await supabase.from('products').update(sanitizedProd).eq('id', id).select();
-          if (!error && data && data.length > 0) {
-            const finalProduct = normalizeProduct({ ...data[0], ...normalized });
+          const dbPayload = changedVariant ? { colorVariants: sanitizedProd.colorVariants } : sanitizedProd;
+          const { error } = await supabase.from('products').update(dbPayload).eq('id', id);
+          if (!error) {
+            const finalProduct = normalizeProduct(normalized);
             pendingUpdatesRef.current[id] = { product: finalProduct, changedVariant, timestamp: Date.now() };
             setProducts(prev => {
               const nextList = prev.map(p => p.id === id ? finalProduct : p);
@@ -567,25 +647,24 @@ export default function App() {
       clearTimeout(updateDebounceRef.current[id]);
     }
 
-    // 4. Fast debounce background Supabase sync (120ms) to ensure rapid persistence
+    // 4. Fast debounce background Supabase sync (120ms) to ensure rapid persistence (0-byte response, stock-only payload when adjusting qty)
     updateDebounceRef.current[id] = setTimeout(async () => {
       try {
         const latestInfo = pendingUpdatesRef.current[id];
         const latestProd = latestInfo?.product || updatedProd;
         const lastChangedVariant = latestInfo?.changedVariant || changedVariant;
         const sanitizedProd = sanitizeProductForDb(latestProd);
-        const { data, error } = await supabase.from('products').update(sanitizedProd).eq('id', id).select();
+        const dbPayload = lastChangedVariant ? { colorVariants: sanitizedProd.colorVariants } : sanitizedProd;
+        const { error } = await supabase.from('products').update(dbPayload).eq('id', id);
         if (error) {
           console.error('Error updating product:', error);
-        } else if (data && data.length > 0) {
+        } else {
           const currentPending = pendingUpdatesRef.current[id];
           // If user made a newer edit while this request was running, do not overwrite!
           if (currentPending && currentPending.timestamp > now) {
             return;
           }
-          const dbData = data[0];
-          // User latest edits ALWAYS have precedence over dbData
-          const finalProduct = normalizeProduct({ ...dbData, ...latestProd });
+          const finalProduct = normalizeProduct(latestProd);
           pendingUpdatesRef.current[id] = { product: finalProduct, changedVariant: lastChangedVariant, timestamp: Date.now() };
           setProducts(prev => {
             const nextList = prev.map(p => p.id === id ? finalProduct : p);
@@ -745,6 +824,17 @@ export default function App() {
         sanitized[col] = prodObj[col];
       }
     });
+    // Hard Egress Guard: Never allow inline data:image/* base64 strings to be written to Supabase products
+    if (Array.isArray(sanitized.images)) {
+      sanitized.images = sanitized.images.filter(img => typeof img === 'string' && !isInlineDataImage(img));
+    }
+    if (sanitized.colorVariants !== undefined) {
+      let cvs = sanitized.colorVariants;
+      if (typeof cvs === 'string') {
+        try { cvs = JSON.parse(cvs); } catch (e) { cvs = []; }
+      }
+      sanitized.colorVariants = sanitizeColorVariantsImages(Array.isArray(cvs) ? cvs : []);
+    }
     return sanitized;
   };
 
@@ -1062,14 +1152,13 @@ export default function App() {
 
         const safePayload = sanitizeProductForDb(updatedPayload);
         if (Object.keys(safePayload).length > 0) {
-          const { data: updatedDbRows, error: updErr } = await supabase
+          const { error: updErr } = await supabase
             .from('products')
             .update(safePayload)
-            .eq('id', product.id)
-            .select();
-          const committedProd = (!updErr && Array.isArray(updatedDbRows) && updatedDbRows[0])
-            ? normalizeProduct(updatedDbRows[0])
-            : { ...product, ...safePayload };
+            .eq('id', product.id);
+          const committedProd = !updErr
+            ? normalizeProduct({ ...product, ...safePayload })
+            : product;
           pendingUpdatesRef.current[product.id] = { product: committedProd, timestamp: Date.now() };
           const targetIdStr = String(product.id).trim().toLowerCase();
           workingProducts = workingProducts.map(p => (String(p.id).trim().toLowerCase() === targetIdStr ? committedProd : p));
@@ -1451,14 +1540,13 @@ export default function App() {
 
             const safePayload = sanitizeProductForDb(updatedPayload);
             if (Object.keys(safePayload).length > 0) {
-              const { data: updatedDbRows, error: updErr } = await supabase
+              const { error: updErr } = await supabase
                 .from('products')
                 .update(safePayload)
-                .eq('id', product.id)
-                .select();
-              const committedProd = (!updErr && Array.isArray(updatedDbRows) && updatedDbRows[0])
-                ? normalizeProduct(updatedDbRows[0])
-                : { ...product, ...safePayload };
+                .eq('id', product.id);
+              const committedProd = !updErr
+                ? normalizeProduct({ ...product, ...safePayload })
+                : product;
 
               pendingUpdatesRef.current[product.id] = {
                 product: committedProd,
@@ -1705,7 +1793,11 @@ export default function App() {
 
     for (const [key, value] of Object.entries(newSettings)) {
       if (value === undefined || value === null) continue;
-      const valStr = (key === 'categories' || typeof value === 'object') ? JSON.stringify(value) : (Array.isArray(value) ? value.join(' - ') : String(value));
+      let cleanVal = value;
+      if (key === 'categories' && Array.isArray(value)) {
+        cleanVal = value.map(cat => (cat && typeof cat === 'object' && isInlineDataImage(cat.image)) ? { ...cat, image: '' } : cat);
+      }
+      const valStr = (key === 'categories' || typeof cleanVal === 'object') ? JSON.stringify(cleanVal) : (Array.isArray(cleanVal) ? cleanVal.join(' - ') : String(cleanVal));
       try {
         const { error } = await supabase.from('settings').upsert({ key, value: valStr }, { onConflict: 'key' });
         if (error) {
