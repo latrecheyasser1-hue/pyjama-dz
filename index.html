@@ -47,6 +47,26 @@
     <link rel="preconnect" href="https://qnbwyblbxtwubmuejwtp.supabase.co" crossorigin />
     <link rel="dns-prefetch" href="https://qnbwyblbxtwubmuejwtp.supabase.co" />
     <link rel="preconnect" href="https://connect.facebook.net" crossorigin />
+    <link rel="preconnect" href="https://www.googletagmanager.com" crossorigin />
+
+    <!-- Google Tag (GTM-M5HL3JPC / GA4 G-5NE585ZY50) - Customer Storefront -->
+    <script async src="https://www.googletagmanager.com/gtm.js?id=GTM-M5HL3JPC"></script>
+    <script>
+      window.dataLayer = window.dataLayer || [];
+      function gtag(){window.dataLayer.push(arguments);}
+      (function() {
+        var host = (window.location.hostname || '').toLowerCase();
+        var path = (window.location.pathname || '/').toLowerCase();
+        var isBackoffice = host.indexOf('admin.') === 0 ||
+          /^\/(admin|pos|cashier|emballage|embalage|ali)(\/|$)/.test(path);
+        if (isBackoffice) {
+          window['ga-disable-G-5NE585ZY50'] = true;
+          return;
+        }
+        gtag('js', new Date());
+        gtag('config', 'G-5NE585ZY50', { send_page_view: false });
+      })();
+    </script>
 
     <!-- Meta Pixel Code (1003773158952572) - Customer Storefront Only -->
     <script>
