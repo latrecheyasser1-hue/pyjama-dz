@@ -262,6 +262,35 @@ export default async function handler(req, res) {
     }
   }
 
+  // --- GET / HEAD: Same-origin CORS-safe proxy strictly for our own Cloudflare R2 bucket (0 Supabase egress, Pipette canvas safe) ---
+  const { proxyUrl } = req.query || {};
+  if (proxyUrl && typeof proxyUrl === 'string') {
+    try {
+      const parsedTarget = new URL(proxyUrl);
+      const allowedR2Origin = new URL(R2_PUBLIC_URL).origin;
+      if (parsedTarget.protocol !== 'https:' || parsedTarget.origin !== allowedR2Origin || parsedTarget.pathname.includes('..')) {
+        return res.status(403).json({ error: 'Forbidden: Only official store R2 assets can be proxied' });
+      }
+
+      const upstreamRes = await fetch(parsedTarget.toString());
+      if (!upstreamRes.ok) {
+        return res.status(upstreamRes.status).send('Upstream asset not found');
+      }
+
+      const contentType = upstreamRes.headers.get('content-type') || 'image/webp';
+      const arrayBuf = await upstreamRes.arrayBuffer();
+      const imgBuf = Buffer.from(arrayBuf);
+
+      res.setHeader('Content-Type', contentType);
+      res.setHeader('Content-Length', imgBuf.length);
+      res.setHeader('Cache-Control', 'public, max-age=86400, s-maxage=86400, immutable');
+      return res.status(200).send(imgBuf);
+    } catch (proxyErr) {
+      console.error('Error proxying R2 image for Pipette:', proxyErr);
+      return res.status(400).json({ error: 'Invalid proxyUrl' });
+    }
+  }
+
   // --- GET / HEAD: Retrieve or redirect product image ---
   let { id, color, idx } = req.query;
 

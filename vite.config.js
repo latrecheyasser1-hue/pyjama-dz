@@ -58,6 +58,17 @@ function localCodPilotApiPlugin(env) {
             end: (data) => {
               if (!res.headersSent) res.statusCode = statusCode;
               res.end(data);
+            },
+            send: (data) => {
+              if (!res.headersSent) res.statusCode = statusCode;
+              res.end(data);
+            },
+            redirect: (code, location) => {
+              if (!res.headersSent) {
+                res.statusCode = code;
+                res.setHeader('Location', location);
+              }
+              res.end();
             }
           };
 

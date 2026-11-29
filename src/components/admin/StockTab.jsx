@@ -543,8 +543,10 @@ export default function StockTab({ products, onAddProduct, onUpdateProduct, onDe
 
       uploadImageToR2(compressedBase64, 'products').then(finalUrl => {
         if (finalUrl && finalUrl !== compressedBase64) {
+          localPreviewByUrlRef.current.set(finalUrl, compressedBase64);
           setImages(prev => prev.map(item => item === compressedBase64 ? finalUrl : item));
           handleColorImageChange(index, finalUrl);
+          setPickerImageSrc(prev => (prev === compressedBase64 ? finalUrl : prev));
         }
       }).catch(() => { });
     } catch (err) {
@@ -552,6 +554,29 @@ export default function StockTab({ products, onAddProduct, onUpdateProduct, onDe
       showToast('❌ تعذرت قراءة هذه الصورة، يرجى المحاولة بصورة أخرى', 'error');
     } finally {
       if (input) input.value = '';
+    }
+  };
+
+  const localPreviewByUrlRef = useRef(new Map());
+  const [isPickerLoading, setIsPickerLoading] = useState(false);
+
+  const sampleCanvasColorAtClientPoint = (clientX, clientY) => {
+    const canvas = canvasRef.current;
+    if (!canvas || !canvas.width || !canvas.height) return null;
+    const rect = canvas.getBoundingClientRect();
+    if (!rect.width || !rect.height) return null;
+    const scaleX = canvas.width / rect.width;
+    const scaleY = canvas.height / rect.height;
+    const x = Math.min(canvas.width - 1, Math.max(0, Math.floor((clientX - rect.left) * scaleX)));
+    const y = Math.min(canvas.height - 1, Math.max(0, Math.floor((clientY - rect.top) * scaleY)));
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    try {
+      const data = ctx.getImageData(x, y, 1, 1).data;
+      const hex = '#' + ((1 << 24) + (data[0] << 16) + (data[1] << 8) + data[2]).toString(16).slice(1).toUpperCase();
+      setPickerHoveredColor(hex);
+      return hex;
+    } catch {
+      return null;
     }
   };
 
@@ -563,20 +588,71 @@ export default function StockTab({ products, onAddProduct, onUpdateProduct, onDe
   };
 
   useEffect(() => {
-    if (activeColorPickerIndex !== null && pickerImageSrc && canvasRef.current) {
-      const canvas = canvasRef.current;
-      const ctx = canvas.getContext('2d');
-      const img = new Image();
-      img.crossOrigin = "Anonymous";
-      img.onload = () => {
-        const maxW = 500;
-        const scale = img.width > maxW ? maxW / img.width : 1;
-        canvas.width = img.width * scale;
-        canvas.height = img.height * scale;
-        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-      };
-      img.src = pickerImageSrc;
-    }
+    if (activeColorPickerIndex === null || !pickerImageSrc) return;
+
+    let cancelled = false;
+    let objectUrlToRevoke = null;
+
+    const drawSourceToCanvas = (srcUrl) =>
+      new Promise((resolve, reject) => {
+        const img = new Image();
+        if (!srcUrl.startsWith('data:') && !srcUrl.startsWith('blob:')) {
+          img.crossOrigin = 'anonymous';
+        }
+        img.onload = () => {
+          if (cancelled || !canvasRef.current) return resolve();
+          const canvas = canvasRef.current;
+          const ctx = canvas.getContext('2d', { willReadFrequently: true });
+          const maxW = 500;
+          const scale = img.width > maxW ? maxW / img.width : 1;
+          canvas.width = Math.max(1, Math.round(img.width * scale));
+          canvas.height = Math.max(1, Math.round(img.height * scale));
+          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+          resolve();
+        };
+        img.onerror = () => reject(new Error('Canvas image load failed'));
+        img.src = srcUrl;
+      });
+
+    (async () => {
+      setIsPickerLoading(true);
+      try {
+        // 1. Instant 0ms RAM hit if uploaded in current session or already a data/blob URL
+        const cachedDataUrl = localPreviewByUrlRef.current.get(pickerImageSrc);
+        if (cachedDataUrl) {
+          await drawSourceToCanvas(cachedDataUrl);
+          return;
+        }
+        if (pickerImageSrc.startsWith('data:') || pickerImageSrc.startsWith('blob:')) {
+          await drawSourceToCanvas(pickerImageSrc);
+          return;
+        }
+
+        // 2. For hosted Cloudflare R2 URLs, fetch via same-origin R2 proxy into a local Blob (immune to R2 CORS & Chrome cache)
+        let fetchTarget = pickerImageSrc;
+        if (pickerImageSrc.includes('.r2.dev/')) {
+          fetchTarget = `/api/product-image?proxyUrl=${encodeURIComponent(pickerImageSrc)}`;
+        }
+
+        const res = await fetch(fetchTarget);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const blob = await res.blob();
+        objectUrlToRevoke = URL.createObjectURL(blob);
+        await drawSourceToCanvas(objectUrlToRevoke);
+      } catch (err) {
+        console.warn('Pipette canvas load fallback:', err);
+        showToast('⚠️ تعذر تحميل الصورة داخل القطارة، يمكنك اختيار اللون يدوياً من المربع الجانبي', 'warning');
+      } finally {
+        if (!cancelled) setIsPickerLoading(false);
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+      if (objectUrlToRevoke) {
+        URL.revokeObjectURL(objectUrlToRevoke);
+      }
+    };
   }, [activeColorPickerIndex, pickerImageSrc]);
 
   const handleToggleSize = (colorIndex, size) => {
@@ -2237,31 +2313,35 @@ export default function StockTab({ products, onAddProduct, onUpdateProduct, onDe
             </div>
 
             {/* Canvas Area */}
-            <div style={{ display: 'flex', justifyContent: 'center', background: '#1E293B', padding: '12px', borderRadius: '12px', overflow: 'auto', minHeight: '200px' }}>
+            <div style={{ position: 'relative', display: 'flex', justifyContent: 'center', alignItems: 'center', background: '#1E293B', padding: '12px', borderRadius: '12px', overflow: 'auto', minHeight: '220px' }}>
               {pickerImageSrc ? (
-                <canvas
-                  ref={canvasRef}
-                  onClick={() => {
-                    handleColorHexChange(activeColorPickerIndex, pickerHoveredColor);
-                    setActiveColorPickerIndex(null);
-                  }}
-                  onMouseMove={(e) => {
-                    const canvas = canvasRef.current;
-                    if (!canvas) return;
-                    const rect = canvas.getBoundingClientRect();
-                    const scaleX = canvas.width / rect.width;
-                    const scaleY = canvas.height / rect.height;
-                    const x = Math.floor((e.clientX - rect.left) * scaleX);
-                    const y = Math.floor((e.clientY - rect.top) * scaleY);
-                    const ctx = canvas.getContext('2d');
-                    try {
-                      const data = ctx.getImageData(x, y, 1, 1).data;
-                      const hex = "#" + ((1 << 24) + (data[0] << 16) + (data[1] << 8) + data[2]).toString(16).slice(1).toUpperCase();
-                      setPickerHoveredColor(hex);
-                    } catch (err) { }
-                  }}
-                  style={{ cursor: 'crosshair', maxWidth: '100%', height: 'auto', borderRadius: '8px', boxShadow: '0 4px 12px rgba(0,0,0,0.3)' }}
-                />
+                <>
+                  {isPickerLoading && (
+                    <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(30, 41, 59, 0.85)', color: '#F8FAFC', fontSize: '0.9rem', fontWeight: 700, zIndex: 2, borderRadius: '12px' }}>
+                      ⏳ جاري تجهيز الصورة لاختيار اللون...
+                    </div>
+                  )}
+                  <canvas
+                    ref={canvasRef}
+                    onClick={(e) => {
+                      const picked = sampleCanvasColorAtClientPoint(e.clientX, e.clientY) || pickerHoveredColor;
+                      handleColorHexChange(activeColorPickerIndex, picked);
+                      setActiveColorPickerIndex(null);
+                    }}
+                    onMouseMove={(e) => {
+                      sampleCanvasColorAtClientPoint(e.clientX, e.clientY);
+                    }}
+                    onTouchStart={(e) => {
+                      const touch = e.touches?.[0];
+                      if (touch) sampleCanvasColorAtClientPoint(touch.clientX, touch.clientY);
+                    }}
+                    onTouchMove={(e) => {
+                      const touch = e.touches?.[0];
+                      if (touch) sampleCanvasColorAtClientPoint(touch.clientX, touch.clientY);
+                    }}
+                    style={{ cursor: 'crosshair', maxWidth: '100%', height: 'auto', borderRadius: '8px', boxShadow: '0 4px 12px rgba(0,0,0,0.3)', touchAction: 'none' }}
+                  />
+                </>
               ) : (
                 <div style={{ color: 'white', textAlign: 'center', padding: '30px', fontSize: '0.9rem' }}>
                   ❌ لا توجد صورة محملة للمنتج بعد. يرجى رفع صور للمنتج أولاً.
