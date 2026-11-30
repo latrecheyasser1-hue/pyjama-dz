@@ -2441,11 +2441,13 @@ export default function Storefront({ products, orders = [], settings, onPlaceOrd
         productBackPushedRef.current = false;
       }
 
-      window.history.pushState(
-        { pyjama_route: true, ...(activeDetailProduct ? { pyjama_modal: 'product' } : {}) },
-        '',
-        targetPath
-      );
+      const nextState = { pyjama_route: true, ...(activeDetailProduct ? { pyjama_modal: 'product' } : {}) };
+      if (window.history.state?.pyjama_modal === 'menu') {
+        menuBackPushedRef.current = false;
+        window.history.replaceState(nextState, '', targetPath);
+      } else {
+        window.history.pushState(nextState, '', targetPath);
+      }
       onRouteChange?.(targetPath);
     }
   }, [activeDetailProduct, selectedCategory, activePage, categoriesList, effectiveProducts, onRouteChange]);
@@ -2513,6 +2515,12 @@ export default function Storefront({ products, orders = [], settings, onPlaceOrd
       }
     }
   }, [activeDetailProduct, effectiveProducts]);
+
+  // Close mobile drawer without triggering history.back() when navigating to a new category or page
+  const closeMobileMenuForNavigation = () => {
+    menuBackPushedRef.current = false;
+    setIsMobileMenuOpen(false);
+  };
 
   // 3. Mobile Hamburger Menu History Handler
   useEffect(() => {
@@ -3100,9 +3108,14 @@ export default function Storefront({ products, orders = [], settings, onPlaceOrd
 
     explicitIds = (explicitIds || []).filter(Boolean);
 
-    // If explicit settings IDs exist and match valid products, use them
-    if (explicitIds.length > 0) {
-      return explicitIds;
+    // Filter available retail products with stock > 0 and visible on store
+    const availableRetailProds = (effectiveProducts || []).filter(p => p && (!p.category || !p.category.includes('__')) && !isProductHiddenFromStore(p) && getProductTotalStock(p) > 0);
+    const availableIdSet = new Set(availableRetailProds.map(p => String(p.id)));
+
+    // Only use explicit settings IDs when they match currently visible in-stock products
+    const validExplicitIds = explicitIds.filter(id => availableIdSet.has(String(id)));
+    if (validExplicitIds.length > 0) {
+      return validExplicitIds;
     }
 
     // Otherwise, compute automatically from Analytics (Order History)
@@ -3119,9 +3132,6 @@ export default function Storefront({ products, orders = [], settings, onPlaceOrd
         }
       });
     }
-
-    // Filter available retail products with stock > 0 and visible on store
-    const availableRetailProds = (effectiveProducts || []).filter(p => p && (!p.category || !p.category.includes('__')) && !isProductHiddenFromStore(p) && getProductTotalStock(p) > 0);
 
     // Sort products by sales volume (Analytics) -> discount
     availableRetailProds.sort((a, b) => {
@@ -6580,13 +6590,14 @@ export default function Storefront({ products, orders = [], settings, onPlaceOrd
                   type="button"
                   className={`mobile-drawer-item ${isSelected ? 'active' : ''}`}
                   onClick={() => {
+                    closeMobileMenuForNavigation();
                     setSelectedCategory(cat.id);
+                    setCategoryOrigin('shop');
                     setActivePage('shop');
                     setVisibleProductCount(12);
                     setSearchQuery('');
                     setTempSearchQuery('');
                     setActiveDetailProduct(null);
-                    setIsMobileMenuOpen(false);
                     window.scrollTo({ top: 0, behavior: 'smooth' });
                   }}
                 >
@@ -6613,12 +6624,12 @@ export default function Storefront({ products, orders = [], settings, onPlaceOrd
                 type="button"
                 className="mobile-drawer-item"
                 onClick={() => {
+                  closeMobileMenuForNavigation();
                   setActivePage(null);
                   setSelectedCategory('all');
                   setSearchQuery('');
                   setTempSearchQuery('');
                   setActiveDetailProduct(null);
-                  setIsMobileMenuOpen(false);
                   window.scrollTo({ top: 0, behavior: 'smooth' });
                 }}
               >
@@ -6632,13 +6643,13 @@ export default function Storefront({ products, orders = [], settings, onPlaceOrd
                 type="button"
                 className="mobile-drawer-item"
                 onClick={() => {
+                  closeMobileMenuForNavigation();
                   setActivePage('shop');
                   setSelectedCategory('all');
                   setVisibleProductCount(12);
                   setSearchQuery('');
                   setTempSearchQuery('');
                   setActiveDetailProduct(null);
-                  setIsMobileMenuOpen(false);
                   window.scrollTo({ top: 0, behavior: 'smooth' });
                 }}
               >
@@ -6654,8 +6665,9 @@ export default function Storefront({ products, orders = [], settings, onPlaceOrd
                 type="button"
                 className="mobile-drawer-item"
                 onClick={() => {
-                  setIsMobileMenuOpen(false);
+                  closeMobileMenuForNavigation();
                   setActivePage('about');
+                  setActiveDetailProduct(null);
                   window.scrollTo({ top: 0, behavior: 'smooth' });
                 }}
               >
@@ -6669,8 +6681,9 @@ export default function Storefront({ products, orders = [], settings, onPlaceOrd
                 type="button"
                 className="mobile-drawer-item"
                 onClick={() => {
-                  setIsMobileMenuOpen(false);
+                  closeMobileMenuForNavigation();
                   setActivePage('tariffs');
+                  setActiveDetailProduct(null);
                   window.scrollTo({ top: 0, behavior: 'smooth' });
                 }}
               >
@@ -6709,8 +6722,9 @@ export default function Storefront({ products, orders = [], settings, onPlaceOrd
                 type="button"
                 className="mobile-drawer-item"
                 onClick={() => {
-                  setIsMobileMenuOpen(false);
+                  closeMobileMenuForNavigation();
                   setActivePage('privacy');
+                  setActiveDetailProduct(null);
                   window.scrollTo({ top: 0, behavior: 'smooth' });
                 }}
               >
@@ -6724,8 +6738,9 @@ export default function Storefront({ products, orders = [], settings, onPlaceOrd
                 type="button"
                 className="mobile-drawer-item"
                 onClick={() => {
-                  setIsMobileMenuOpen(false);
+                  closeMobileMenuForNavigation();
                   setActivePage('terms');
+                  setActiveDetailProduct(null);
                   window.scrollTo({ top: 0, behavior: 'smooth' });
                 }}
               >
