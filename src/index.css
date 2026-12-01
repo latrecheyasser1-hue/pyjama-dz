@@ -2837,10 +2837,11 @@ tr:hover {
 
 .mazyoud-pdp-grid {
   display: grid;
-  grid-template-columns: 1.1fr 0.9fr;
-  gap: 40px;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 36px;
   width: 100%;
   box-sizing: border-box;
+  align-items: start;
 }
 
 @media (max-width: 768px) {
@@ -2904,6 +2905,17 @@ tr:hover {
   display: flex;
   flex-direction: column;
   gap: 16px;
+  min-width: 0;
+  max-width: 100%;
+  width: 100%;
+  box-sizing: border-box;
+}
+
+@media (min-width: 769px) {
+  .mazyoud-pdp-gallery {
+    position: sticky;
+    top: 96px;
+  }
 }
 
 .mazyoud-pdp-main-image-container {
@@ -2912,6 +2924,8 @@ tr:hover {
   overflow: hidden;
   border: 1px solid #E2E8F0;
   aspect-ratio: 0.85;
+  max-height: 680px;
+  width: 100%;
   background: #F8FAFC;
 }
 
@@ -2941,6 +2955,10 @@ tr:hover {
   gap: 10px;
   overflow-x: auto;
   padding-bottom: 6px;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
 }
 
 .mazyoud-pdp-thumbnail-wrapper {
@@ -2971,6 +2989,9 @@ tr:hover {
   text-align: right;
   direction: rtl;
   padding: 0 4px;
+  min-width: 0;
+  max-width: 100%;
+  width: 100%;
   box-sizing: border-box;
 }
 
