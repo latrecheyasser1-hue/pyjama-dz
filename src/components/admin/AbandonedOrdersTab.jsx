@@ -366,66 +366,8 @@ export default function AbandonedOrdersTab({
                   </a>
                 </div>
 
-                {/* Google Sheet Sync Status & Actions Row */}
-                <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center', paddingTop: '6px', borderTop: '1px dashed #E2E8F0' }}>
-                  {isSentToSheet ? (
-                    <div style={{
-                      flex: 1,
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                      gap: '8px',
-                      padding: '8px 12px',
-                      borderRadius: '10px',
-                      background: '#ECFDF5',
-                      border: '1px solid #A7F3D0',
-                      color: '#065F46',
-                      fontWeight: 800,
-                      fontSize: '0.82rem'
-                    }}>
-                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
-                        <CheckCircle2 size={15} />
-                        وصلت لـ Google Sheet
-                      </span>
-                      <button
-                        type="button"
-                        disabled={isResending}
-                        onClick={() => handlePushCodPilot(order)}
-                        title="إعادة الإرسال لـ Google Sheet"
-                        style={{ background: 'white', border: '1px solid #A7F3D0', borderRadius: '6px', padding: '4px 8px', fontSize: '0.74rem', fontWeight: 800, color: '#047857', cursor: 'pointer' }}
-                      >
-                        {isResending ? '...' : '🔄 إعادة'}
-                      </button>
-                    </div>
-                  ) : (
-                    <button
-                      type="button"
-                      disabled={isResending}
-                      onClick={() => handlePushCodPilot(order)}
-                      title={sheetError || 'إرسال الطلبية المتروكة إلى Google Sheet'}
-                      style={{
-                        flex: 1,
-                        minWidth: '170px',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        gap: '6px',
-                        padding: '10px 12px',
-                        borderRadius: '10px',
-                        border: 'none',
-                        background: sheetError ? '#D97706' : '#059669',
-                        color: 'white',
-                        fontWeight: 800,
-                        fontSize: '0.84rem',
-                        cursor: isResending ? 'wait' : 'pointer',
-                        opacity: isResending ? 0.7 : 1
-                      }}
-                    >
-                      <ArrowRightCircle size={16} />
-                      <span>{isResending ? 'جاري الإرسال...' : (sheetError ? '⚠️ إعادة المحاولة لـ Sheet' : '📊 إرسال إلى Google Sheet')}</span>
-                    </button>
-                  )}
-
+                {/* Delete Action Row */}
+                <div style={{ display: 'flex', gap: '8px', justifyContent: 'flex-end', alignItems: 'center', paddingTop: '6px', borderTop: '1px dashed #E2E8F0' }}>
                   {confirmDeleteId === order.id ? (
                     <div style={{ display: 'flex', gap: '4px' }}>
                       <button
