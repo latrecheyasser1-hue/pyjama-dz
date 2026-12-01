@@ -4140,7 +4140,16 @@ export default function Storefront({ products, orders = [], settings, onPlaceOrd
           {/* Center: Brand Logo */}
           <div 
             className="mazyoud-brand" 
-            onClick={() => { setActivePage(null); setSelectedCategory('all'); setSearchQuery(''); setTempSearchQuery(''); setActiveDetailProduct(null); window.scrollTo({ top: 0, behavior: 'smooth' }); }}
+            onClick={() => {
+              if (isCartOpen) closeCartDrawer();
+              setIsMobileMenuOpen(false);
+              setActivePage(null);
+              setSelectedCategory('all');
+              setSearchQuery('');
+              setTempSearchQuery('');
+              setActiveDetailProduct(null);
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
             style={{ cursor: 'pointer' }}
           >
             <img 
@@ -4156,7 +4165,7 @@ export default function Storefront({ products, orders = [], settings, onPlaceOrd
             <button 
               type="button" 
               className="mobile-icon-btn"
-              onClick={() => setIsCartOpen(true)}
+              onClick={() => isCartOpen ? closeCartDrawer() : setIsCartOpen(true)}
               title="Panier"
             >
               <ShoppingCart size={20} />
@@ -4289,7 +4298,7 @@ export default function Storefront({ products, orders = [], settings, onPlaceOrd
             <button 
               type="button"
               className="mazyoud-circle-btn"
-              onClick={() => setIsCartOpen(true)}
+              onClick={() => isCartOpen ? closeCartDrawer() : setIsCartOpen(true)}
               title="Panier / السلة"
             >
               <ShoppingCart size={22} />
@@ -5426,7 +5435,7 @@ export default function Storefront({ products, orders = [], settings, onPlaceOrd
             position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, 
             background: 'rgba(0,0,0,0.6)', 
             backdropFilter: 'blur(3px)',
-            zIndex: 1000, 
+            zIndex: 10050, 
             display: 'flex', 
             justifyContent: 'flex-end',
             overflow: 'hidden'
@@ -5448,19 +5457,23 @@ export default function Storefront({ products, orders = [], settings, onPlaceOrd
             <style>{`
               @keyframes slideLeft {
                 from { transform: translateX(100%); }
-{{ ... }}
                 to { transform: translateX(0); }
               }
             `}</style>
             
             {/* Drawer Header */}
-            <div style={{ padding: '24px 20px', background: 'white', display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid #E5E5E5', flexShrink: 0 }}>
-              <h2 style={{ margin: 0, fontSize: '1.4rem', fontWeight: 800, color: 'var(--burgundy-dark)', display: 'flex', alignItems: 'center', gap: '12px' }}>
-                <ShoppingCart size={26} color="var(--rose-primary)" /> 
+            <div style={{ padding: '18px 20px', background: 'white', display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid #E5E5E5', flexShrink: 0 }}>
+              <h2 style={{ margin: 0, fontSize: '1.25rem', fontWeight: 800, color: 'var(--burgundy-dark)', display: 'flex', alignItems: 'center', gap: '10px' }}>
+                <ShoppingCart size={24} color="var(--rose-primary)" /> 
                 {checkoutStep ? 'إتمام الطلب (Checkout)' : 'سلة المشتريات (Panier)'}
               </h2>
-              <button onClick={closeCartDrawer} style={{ background: '#F5F5F5', border: 'none', color: '#555', cursor: 'pointer', width: 40, height: 40, borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                <X size={24} />
+              <button
+                type="button"
+                aria-label="إغلاق السلة / Fermer le panier"
+                onClick={closeCartDrawer}
+                style={{ background: '#F5F5F5', border: '1px solid #E2E8F0', color: '#334155', cursor: 'pointer', width: 40, height: 40, borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}
+              >
+                <X size={22} />
               </button>
             </div>
 
@@ -6820,6 +6833,9 @@ export default function Storefront({ products, orders = [], settings, onPlaceOrd
           type="button"
           className={`mobile-bottom-nav-item ${selectedCategory === 'all' && !searchQuery ? 'active' : ''}`}
           onClick={() => {
+            if (isCartOpen) closeCartDrawer();
+            setIsMobileMenuOpen(false);
+            setActivePage(null);
             setSelectedCategory('all');
             setSearchQuery('');
             setTempSearchQuery('');
@@ -6836,6 +6852,7 @@ export default function Storefront({ products, orders = [], settings, onPlaceOrd
           type="button"
           className="mobile-bottom-nav-item"
           onClick={() => {
+            if (isCartOpen) closeCartDrawer();
             setMobileMenuTab('categories');
             setIsMobileMenuOpen(true);
           }}
@@ -6851,6 +6868,7 @@ export default function Storefront({ products, orders = [], settings, onPlaceOrd
           type="button"
           className={`mobile-bottom-nav-item ${isBottomSearchOpen ? 'active' : ''}`}
           onClick={() => {
+            if (isCartOpen) closeCartDrawer();
             setIsBottomSearchOpen(prev => !prev);
           }}
         >
@@ -6863,6 +6881,7 @@ export default function Storefront({ products, orders = [], settings, onPlaceOrd
           type="button"
           className="mobile-bottom-nav-item"
           onClick={() => {
+            if (isCartOpen) closeCartDrawer();
             if (currentCustomer) {
               setIsCustomerDashboardOpen(true);
             } else {
