@@ -42,35 +42,7 @@ export default function SettingsTab({ settings, onUpdateSettings, currentPin, on
   const [shippingSavedSuccess, setShippingSavedSuccess] = useState(false);
   const [isSyncingTracking, setIsSyncingTracking] = useState(false);
 
-  // CodPilot REST API Integration state (credentials stay server-side in Vercel Env Vars)
-  const [codpilotStatus, setCodpilotStatus] = useState({ loading: true, configured: false, subdomain: 'pyjama-dz' });
-  const [isSyncingCodPilot, setIsSyncingCodPilot] = useState(false);
-
   const [isInitialized, setIsInitialized] = useState(false);
-
-  useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      try {
-        const res = await fetch('/api/codpilot?action=status', {
-          headers: { 'x-admin-token': import.meta.env.VITE_ADMIN_PARCEL_SECRET || 'pyjama_dz_sec_99a8b7c6d5e4f3' }
-        });
-        const data = await res.json().catch(() => ({}));
-        if (!cancelled) {
-          setCodpilotStatus({
-            loading: false,
-            configured: Boolean(data?.configured),
-            subdomain: data?.subdomain || 'pyjama-dz'
-          });
-        }
-      } catch {
-        if (!cancelled) {
-          setCodpilotStatus({ loading: false, configured: false, subdomain: 'pyjama-dz' });
-        }
-      }
-    })();
-    return () => { cancelled = true; };
-  }, []);
 
   useEffect(() => {
     if (settings && !isInitialized) {
@@ -155,26 +127,6 @@ export default function SettingsTab({ settings, onUpdateSettings, currentPin, on
     });
     setCashierSuccess(true);
     setTimeout(() => setCashierSuccess(false), 3000);
-  };
-
-  const handleManualSyncCodPilot = async () => {
-    setIsSyncingCodPilot(true);
-    try {
-      const res = await fetch('/api/codpilot?action=sync', {
-        headers: { 'x-admin-token': import.meta.env.VITE_ADMIN_PARCEL_SECRET || 'pyjama_dz_sec_99a8b7c6d5e4f3' }
-      });
-      const data = await res.json();
-      if (data.success) {
-        showToast(`✅ تم فحص ${data.checkedCodPilot || 0} طلبية في CodPilot — استرجاع مخزون: ${data.restoredOrdersCount || 0} طلبية`, 'success');
-      } else {
-        showToast(`⚠️ تعذرت المزامنة: ${data.error || 'خطأ غير معروف'}`, 'error');
-      }
-    } catch (err) {
-      console.error('CodPilot sync error:', err);
-      showToast('⚠️ حدث خطأ تقني أثناء المزامنة مع CodPilot.', 'error');
-    } finally {
-      setIsSyncingCodPilot(false);
-    }
   };
 
   const handleSaveShippingApis = (e) => {
@@ -437,60 +389,10 @@ export default function SettingsTab({ settings, onUpdateSettings, currentPin, on
         </form>
       </div>
 
-      {/* CodPilot REST API v1 Card */}
-      <div style={{ background: 'white', padding: '28px', borderRadius: '16px', border: '1.5px solid #DDD6FE', boxShadow: 'var(--shadow-sm)', marginTop: '24px' }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '16px', marginBottom: '20px', borderBottom: '2px solid #F1F5F9', paddingBottom: '16px' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-            <div style={{ background: '#EEF2FF', padding: 12, borderRadius: 12, color: '#4F46E5', border: '1px solid #C7D2FE' }}>
-              <ShieldCheck size={24} />
-            </div>
-            <div>
-              <h3 style={{ fontSize: '1.25rem', fontWeight: 800, color: '#1E293B', margin: 0 }}>🔗 الربط الرسمي مع CodPilot (إرسال الطلبيات واسترجاع ستوك الملغيات)</h3>
-              <span style={{ fontSize: '0.85rem', color: '#64748B' }}>يرسل كل الطلبات الجديدة والمتروكة مع كود SKU تلقائياً لـ CodPilot ويسترجع مخزون الملغيات والروتور</span>
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={handleManualSyncCodPilot}
-            disabled={isSyncingCodPilot}
-            style={{ background: '#4F46E5', color: 'white', border: 'none', padding: '10px 18px', borderRadius: '10px', fontWeight: 800, fontSize: '0.9rem', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '6px', opacity: isSyncingCodPilot ? 0.7 : 1 }}
-          >
-            <RefreshCw size={16} className={isSyncingCodPilot ? 'animate-spin' : ''} />
-            <span>{isSyncingCodPilot ? '⏳ جاري الفحص...' : '🔄 مزامنة الملغيات والروتور من CodPilot'}</span>
-          </button>
-        </div>
-
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
-            <span style={{
-              background: codpilotStatus.configured ? '#ECFDF5' : '#FEF2F2',
-              color: codpilotStatus.configured ? '#047857' : '#B91C1C',
-              border: `1px solid ${codpilotStatus.configured ? '#A7F3D0' : '#FECACA'}`,
-              padding: '6px 12px',
-              borderRadius: '10px',
-              fontSize: '0.85rem',
-              fontWeight: 800
-            }}>
-              {codpilotStatus.loading
-                ? '⏳ جاري التحقق من حالة الربط...'
-                : (codpilotStatus.configured
-                    ? `✅ مربوط وآمن (${codpilotStatus.subdomain}.codpilot.net)`
-                    : '⚠️ متغيرات البيئة في Vercel غير مضبوطة بعد')}
-            </span>
-          </div>
-          <div style={{ background: '#F8FAFC', border: '1px solid #E2E8F0', borderRadius: '10px', padding: '12px 14px', fontSize: '0.84rem', color: '#475569', lineHeight: 1.6 }}>
-            🔒 لحماية متجرك، مفاتيح CodPilot ما تتخزنش في قاعدة البيانات العامة ولا في المتصفح — لازم تتحفظ مشفرة على السيرفر داخل <strong>Vercel ⬅ Settings ⬅ Environment Variables</strong>:
-            <div style={{ marginTop: '6px', direction: 'ltr', textAlign: 'left', fontFamily: 'monospace', fontSize: '0.8rem', color: '#334155', fontWeight: 700 }}>
-              CODPILOT_SUBDOMAIN • CODPILOT_API_ID • CODPILOT_API_TOKEN
-            </div>
-          </div>
-        </div>
-      </div>
-
       {/* Shipping Automations & API Credentials Card */}
       <div style={{ background: 'white', padding: '28px', borderRadius: '16px', border: '1px solid var(--border-light)', boxShadow: 'var(--shadow-sm)', marginTop: '24px' }}>
-        <div style={{ background: '#FFFBEB', border: '1px solid #FDE68A', borderRadius: '10px', padding: '10px 14px', marginBottom: '16px', fontSize: '0.85rem', fontWeight: 700, color: '#92400E' }}>
-          ℹ️ تنبيه: تم إيقاف إنشاء الطرود المباشر لـ Yalidine و ZR Express من لوحة الموقع لأن التأكيد والشحن يتم عبر CodPilot (مع بقاء تسعيرة التوصيل ظاهرة للزبائن في المتجر عادي).
+        <div style={{ background: '#ECFDF5', border: '1px solid #A7F3D0', borderRadius: '10px', padding: '10px 14px', marginBottom: '16px', fontSize: '0.85rem', fontWeight: 700, color: '#065F46' }}>
+          📊 ربط Google Sheet (PYJAMA DZ / OCTOMATIC) مفعل تلقائياً: كل طلبية جديدة أو غير مكتملة تُرسل فوراً في سطر واحد منظم إلى جدول Google Sheet.
         </div>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '16px', marginBottom: '20px', borderBottom: '2px solid #F1F5F9', paddingBottom: '16px' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>

@@ -11,7 +11,7 @@ export default function Sidebar({ activeTab, setActiveTab, newOrdersCount, aband
   }, [activeTab]);
 
   const menuItems = [
-    { id: 'orders', label: '📥 الطلبيات', desc: 'مراقبة الطلبيات و CodPilot', badge: newOrdersCount > 0 ? newOrdersCount : null },
+    { id: 'orders', label: '📥 الطلبيات', desc: 'مراقبة الطلبيات و Google Sheet', badge: newOrdersCount > 0 ? newOrdersCount : null },
     { id: 'abandoned', label: '🛒 طلبيات غير مكتملة', desc: 'Paniers abandonnés', badge: abandonedOrdersCount > 0 ? abandonedOrdersCount : null, badgeBg: '#F97316', badgeColor: '#FFFFFF' },
     { id: 'exchanges', label: '🔄 طلبات الاستبدال', desc: 'Échanges de produits', badge: pendingExchangesCount > 0 ? pendingExchangesCount : null },
     { id: 'retours', label: '↩️ طلبات الاسترجاع', desc: 'Retours & Remboursements', badge: pendingRetoursCount > 0 ? pendingRetoursCount : null },
@@ -21,7 +21,7 @@ export default function Sidebar({ activeTab, setActiveTab, newOrdersCount, aband
     { id: 'clients', label: '👥 إدارة الزبائن', desc: 'Bon / Mauvais Clients' },
     { id: 'reclamations', label: '📢 الشكاوي والاقتراحات', desc: 'Gestion des réclamations', badge: reclamationsCount > 0 ? reclamationsCount : null },
     { id: 'analytics', label: '📊 التحليلات والمصاريف', desc: 'Marge, Achats & Caisse' },
-    { id: 'settings', label: '⚙️ الإعدادات', desc: 'Code PIN & CodPilot' }
+    { id: 'settings', label: '⚙️ الإعدادات', desc: 'Code PIN & Google Sheet' }
   ];
 
   return (

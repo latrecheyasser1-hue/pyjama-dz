@@ -906,60 +906,16 @@ export default function App() {
       }
       if (forceResend) {
         if (res.ok && data?.success) {
-          showToast(isAbandoned ? '✅ تم إرسال الطلبية المتروكة إلى CodPilot بنجاح' : '✅ تم إرسال الطلبية إلى CodPilot بنجاح', 'success');
+          showToast(isAbandoned ? '✅ تم إرسال الطلبية غير المكتملة إلى Google Sheet بنجاح' : '✅ تم إرسال الطلبية إلى Google Sheet بنجاح', 'success');
         } else {
-          showToast(`⚠️ تعذر الإرسال إلى CodPilot: ${data?.error || 'يرجى التحقق من الـ SKU أو الإعدادات'}`, 'error');
+          showToast(`⚠️ تعذر الإرسال إلى Google Sheet: ${data?.error || 'يرجى المحاولة لاحقاً'}`, 'error');
         }
       }
       return data;
     } catch (err) {
-      console.error('CodPilot push error:', err);
+      console.error('Google Sheet push error:', err);
       if (forceResend) {
-        showToast('⚠️ حدث خطأ في الاتصال مع خادم CodPilot', 'error');
-      }
-      return null;
-    }
-  };
-
-  const handleSyncCodPilot = async ({ silent = false } = {}) => {
-    try {
-      const secretToken = import.meta.env.VITE_ADMIN_PARCEL_SECRET || 'pyjama_dz_sec_99a8b7c6d5e4f3';
-      const res = await fetch('/api/codpilot?action=sync', {
-        method: 'GET',
-        headers: { 'x-admin-token': secretToken }
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok || !data?.success) {
-        if (!silent) {
-          showToast(`⚠️ تعذرت مزامنة CodPilot: ${data?.error || 'خطأ غير معروف'}`, 'error');
-        }
-        return null;
-      }
-
-      try {
-        localStorage.setItem('codpilot_last_auto_sync', String(Date.now()));
-      } catch (e) {}
-
-      if (data.restoredOrdersCount > 0 || data.updatedStatusOnlyCount > 0) {
-        if (data.restoredOrdersCount > 0) {
-          pendingUpdatesRef.current = {};
-          try { localStorage.setItem('pyjama_products_local_mutation_at', String(Date.now())); } catch {}
-        }
-        await Promise.all([fetchData('orders', setOrders), fetchData('products', setProducts)]);
-      }
-
-      if (!silent) {
-        if (data.restoredOrdersCount > 0) {
-          showToast(`✅ تمت المزامنة: تم استرجاع مخزون ${data.restoredOrdersCount} طلبية ملغاة / روتور بنجاح!`, 'success');
-        } else {
-          showToast(`✅ المخزون محدث (${data.checkedCodPilot || 0} طلبية مفحوصة في CodPilot — لا توجد ملغيات أو روتور جديدة)`, 'info');
-        }
-      }
-      return data;
-    } catch (err) {
-      console.error('CodPilot sync error:', err);
-      if (!silent) {
-        showToast('⚠️ خطأ أثناء الاتصال بخادم المزامنة مع CodPilot', 'error');
+        showToast('⚠️ حدث خطأ في الاتصال مع Google Sheet', 'error');
       }
       return null;
     }
@@ -1943,7 +1899,6 @@ export default function App() {
             onPlaceOrder={handlePlaceOrder}
             onUpdateStatus={handleUpdateOrderStatus}
             onDeleteOrder={handleDeleteOrder}
-            onSyncCodPilot={handleSyncCodPilot}
             onResendCodPilot={(orderId, isAbandoned = false) => triggerCodPilotOrderPush(orderId, { isAbandoned, forceResend: true })}
             products={products}
             onAddProduct={handleAddProduct}

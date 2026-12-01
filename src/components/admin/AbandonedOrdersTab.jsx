@@ -199,8 +199,8 @@ export default function AbandonedOrdersTab({
             const itemSku = firstItem?.sku || firstItem?.barcode || prodRef?.sku || prodRef?.barcode || '';
             const prodImg = prodRef?.images?.[0] || prodRef?.image || '';
             const cpMeta = firstItem?._cp || {};
-            const isSentToCodPilot = Boolean(cpMeta.sent);
-            const cpError = cpMeta.error || '';
+            const isSentToSheet = Boolean(cpMeta.sheetSent);
+            const sheetError = cpMeta.sheetError || '';
 
             const cleanDigits = String(order.phone || '').replace(/\D/g, '');
             const isResending = resendingId === order.id;
@@ -366,9 +366,9 @@ export default function AbandonedOrdersTab({
                   </a>
                 </div>
 
-                {/* CodPilot Sync Status & Actions Row */}
+                {/* Google Sheet Sync Status & Actions Row */}
                 <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center', paddingTop: '6px', borderTop: '1px dashed #E2E8F0' }}>
-                  {isSentToCodPilot ? (
+                  {isSentToSheet ? (
                     <div style={{
                       flex: 1,
                       display: 'flex',
@@ -385,13 +385,13 @@ export default function AbandonedOrdersTab({
                     }}>
                       <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
                         <CheckCircle2 size={15} />
-                        وصلت لـ CodPilot {cpMeta.codpilotTracking ? `(${cpMeta.codpilotTracking})` : ''}
+                        وصلت لـ Google Sheet
                       </span>
                       <button
                         type="button"
                         disabled={isResending}
                         onClick={() => handlePushCodPilot(order)}
-                        title="إعادة الإرسال لـ CodPilot"
+                        title="إعادة الإرسال لـ Google Sheet"
                         style={{ background: 'white', border: '1px solid #A7F3D0', borderRadius: '6px', padding: '4px 8px', fontSize: '0.74rem', fontWeight: 800, color: '#047857', cursor: 'pointer' }}
                       >
                         {isResending ? '...' : '🔄 إعادة'}
@@ -402,7 +402,7 @@ export default function AbandonedOrdersTab({
                       type="button"
                       disabled={isResending}
                       onClick={() => handlePushCodPilot(order)}
-                      title={cpError || 'إرسال الطلبية المتروكة إلى CodPilot'}
+                      title={sheetError || 'إرسال الطلبية المتروكة إلى Google Sheet'}
                       style={{
                         flex: 1,
                         minWidth: '170px',
@@ -413,7 +413,7 @@ export default function AbandonedOrdersTab({
                         padding: '10px 12px',
                         borderRadius: '10px',
                         border: 'none',
-                        background: cpError ? '#D97706' : '#4F46E5',
+                        background: sheetError ? '#D97706' : '#059669',
                         color: 'white',
                         fontWeight: 800,
                         fontSize: '0.84rem',
@@ -422,7 +422,7 @@ export default function AbandonedOrdersTab({
                       }}
                     >
                       <ArrowRightCircle size={16} />
-                      <span>{isResending ? 'جاري الإرسال...' : (cpError ? '⚠️ إعادة المحاولة لـ CodPilot' : '🚀 إرسال إلى CodPilot')}</span>
+                      <span>{isResending ? 'جاري الإرسال...' : (sheetError ? '⚠️ إعادة المحاولة لـ Sheet' : '📊 إرسال إلى Google Sheet')}</span>
                     </button>
                   )}
 

@@ -391,39 +391,13 @@ export default function OrdersTab({
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 24, flexWrap: 'wrap', gap: '12px' }}>
         <div>
           <h2 style={{ fontSize: '1.5rem', fontWeight: 800, color: 'var(--burgundy-dark)', margin: 0 }}>
-            📥 مراقبة الطلبيات و CodPilot
+            📥 مراقبة الطلبيات و Google Sheet
           </h2>
           <p style={{ color: 'var(--text-muted)', fontSize: '0.9rem', margin: '6px 0 0' }}>
-            التأكيد والشحن يتمان عبر CodPilot — هذه الشاشة لمتابعة الطلبيات واسترجاع مخزون الملغيات والروتور.
+            كل طلبية جديدة تُرسل تلقائياً في سطر واحد إلى Google Sheet — هذه الشاشة للمراقبة والمتابعة فقط.
           </p>
         </div>
         <div style={{ display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap' }}>
-          {onSyncCodPilot && (
-            <button
-              type="button"
-              onClick={onSyncCodPilot}
-              disabled={isSyncingCodPilot}
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '8px',
-                background: '#4F46E5',
-                color: '#FFFFFF',
-                border: 'none',
-                borderRadius: '20px',
-                padding: '9px 16px',
-                fontSize: '0.85rem',
-                fontWeight: 800,
-                cursor: isSyncingCodPilot ? 'wait' : 'pointer',
-                boxShadow: '0 2px 8px rgba(79, 70, 229, 0.25)',
-                opacity: isSyncingCodPilot ? 0.7 : 1
-              }}
-              title={lastCodPilotSyncAt ? `آخر مزامنة: ${new Date(lastCodPilotSyncAt).toLocaleTimeString('fr-FR')}` : 'فحص الملغيات والروتور في CodPilot لإرجاع الستوك'}
-            >
-              <RefreshCw size={15} style={{ animation: isSyncingCodPilot ? 'spin 0.8s linear infinite' : 'none' }} />
-              <span>{isSyncingCodPilot ? 'جاري فحص CodPilot...' : '🔄 مزامنة الملغيات والروتور'}</span>
-            </button>
-          )}
           {onRefreshOrders && (
             <button 
               type="button"
@@ -671,7 +645,7 @@ export default function OrdersTab({
                 <th>Produit & Taille</th>
                 <th>Montant</th>
                 <th>الحالة (للمراقبة فقط)</th>
-                <th style={{ textAlign: 'center', whiteSpace: 'nowrap' }}>مزامنة CodPilot</th>
+                <th style={{ textAlign: 'center', whiteSpace: 'nowrap' }}>مزامنة Google Sheet</th>
               </tr>
             </thead>
             <tbody>
@@ -686,8 +660,8 @@ export default function OrdersTab({
               ) : (
                 filteredDisplayOrders.map(order => {
                   const cpMeta = (Array.isArray(order.items) && order.items[0]?._cp) ? order.items[0]._cp : {};
-                  const isSentCp = Boolean(cpMeta.sent);
-                  const cpError = cpMeta.error || '';
+                  const isSentSheet = Boolean(cpMeta.sheetSent);
+                  const sheetError = cpMeta.sheetError || '';
                   const isResendingThis = resendingOrderId === order.id;
 
                   return (
@@ -786,7 +760,7 @@ export default function OrdersTab({
                           className={`status-badge status-${order.status}`}
                           style={{ padding: '5px 10px', borderRadius: '8px', fontWeight: 800, fontSize: '0.78rem', whiteSpace: 'nowrap' }}
                         >
-                          {order.status === 'nouvelle' && '🆕 جديدة (في CodPilot)'}
+                          {order.status === 'nouvelle' && '🆕 طلبية جديدة'}
                           {order.status === 'en_attente' && '⏳ قيد الانتظار'}
                           {order.status === 'ne_repond_pas_1' && '📵 لا يجيب 1'}
                           {order.status === 'ne_repond_pas_2' && '📵 لا يجيب 2'}
@@ -804,16 +778,11 @@ export default function OrdersTab({
                       </div>
                     </td>
                     <td style={{ textAlign: 'center' }} onClick={(e) => e.stopPropagation()}>
-                      {isSentCp ? (
+                      {isSentSheet ? (
                         <div style={{ display: 'inline-flex', flexDirection: 'column', alignItems: 'center', gap: '3px' }}>
                           <span style={{ color: '#065F46', background: '#ECFDF5', border: '1px solid #A7F3D0', padding: '4px 10px', borderRadius: '8px', fontSize: '0.76rem', fontWeight: 800, whiteSpace: 'nowrap' }}>
-                            ✅ وصلت لـ CodPilot
+                            ✅ وصلت لـ Sheet
                           </span>
-                          {(cpMeta.codpilotTracking || order.trackingNumber) && (
-                            <span style={{ fontSize: '0.7rem', color: '#4338CA', fontWeight: 800, fontFamily: 'monospace', direction: 'ltr' }}>
-                              #{cpMeta.codpilotTracking || order.trackingNumber}
-                            </span>
-                          )}
                         </div>
                       ) : (order.archived || ['livree', 'annulee', 'retour'].includes(order.status)) ? (
                         <span style={{ color: '#64748B', background: '#F1F5F9', border: '1px solid #E2E8F0', padding: '4px 10px', borderRadius: '8px', fontSize: '0.75rem', fontWeight: 700, whiteSpace: 'nowrap' }}>
@@ -825,9 +794,9 @@ export default function OrdersTab({
                             type="button"
                             disabled={isResendingThis}
                             onClick={() => handleResendOrderToCodPilot(order)}
-                            title={cpError || 'إرسال / إعادة إرسال إلى CodPilot'}
+                            title={sheetError || 'إرسال إلى Google Sheet'}
                             style={{
-                              background: cpError ? '#D97706' : '#4F46E5',
+                              background: sheetError ? '#D97706' : '#059669',
                               color: 'white',
                               border: 'none',
                               padding: '6px 12px',
@@ -843,11 +812,11 @@ export default function OrdersTab({
                             }}
                           >
                             <RefreshCw size={12} style={{ animation: isResendingThis ? 'spin 0.8s linear infinite' : 'none' }} />
-                            <span>{isResendingThis ? 'جاري الإرسال...' : (cpError ? '⚠️ أعد الإرسال' : 'إرسال لـ CodPilot')}</span>
+                            <span>{isResendingThis ? 'جاري الإرسال...' : (sheetError ? '⚠️ أعد الإرسال' : 'إرسال لـ Sheet')}</span>
                           </button>
-                          {cpError && (
-                            <span style={{ fontSize: '0.68rem', color: '#B45309', maxWidth: '140px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={cpError}>
-                              {cpError}
+                          {sheetError && (
+                            <span style={{ fontSize: '0.68rem', color: '#B45309', maxWidth: '140px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={sheetError}>
+                              {sheetError}
                             </span>
                           )}
                         </div>
@@ -1335,7 +1304,7 @@ export default function OrdersTab({
                   onClick={() => handleResendOrderToCodPilot(selectedOrderDetails)}
                   style={{
                     padding: '12px 18px',
-                    background: '#4F46E5',
+                    background: '#059669',
                     color: 'white',
                     border: 'none',
                     borderRadius: '12px',
@@ -1348,7 +1317,7 @@ export default function OrdersTab({
                   }}
                 >
                   <RefreshCw size={16} />
-                  <span>{resendingOrderId === selectedOrderDetails.id ? 'جاري الإرسال...' : '🔄 إرسال / إعادة الإرسال لـ CodPilot'}</span>
+                  <span>{resendingOrderId === selectedOrderDetails.id ? 'جاري الإرسال...' : '📊 إرسال / إعادة الإرسال لـ Google Sheet'}</span>
                 </button>
               )}
               <button

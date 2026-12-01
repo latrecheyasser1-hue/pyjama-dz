@@ -47,38 +47,10 @@ export default function AdminDashboard({
   const [session, setSession] = useState(null);
   const [authLoading, setAuthLoading] = useState(true);
   const [activeTab, setActiveTab] = useState('orders');
-  const [isSyncingCodPilot, setIsSyncingCodPilot] = useState(false);
-  const [lastCodPilotSyncAt, setLastCodPilotSyncAt] = useState(() => {
-    try { return Number(localStorage.getItem('codpilot_last_auto_sync') || 0) || null; } catch { return null; }
-  });
   const normalizedActiveTab = (activeTab === 'exchanges_returns')
     ? 'exchanges'
     : (activeTab === 'stock' ? 'stock_livraison' : (activeTab === 'history' ? 'orders' : activeTab));
   const [mountedTabs, setMountedTabs] = useState(() => new Set(['orders', normalizedActiveTab]));
-
-  const handleTriggerCodPilotSync = async ({ silent = false } = {}) => {
-    if (!onSyncCodPilot || isSyncingCodPilot) return null;
-    setIsSyncingCodPilot(true);
-    try {
-      const res = await onSyncCodPilot({ silent });
-      if (res?.success) {
-        setLastCodPilotSyncAt(Date.now());
-      }
-      return res;
-    } finally {
-      setIsSyncingCodPilot(false);
-    }
-  };
-
-  // Smart low-egress auto-sync once per 15 minutes when Admin session is open
-  useEffect(() => {
-    if (!session || !onSyncCodPilot) return;
-    let lastSync = 0;
-    try { lastSync = Number(localStorage.getItem('codpilot_last_auto_sync') || 0); } catch {}
-    if (Date.now() - lastSync >= 15 * 60 * 1000) {
-      void handleTriggerCodPilotSync({ silent: true });
-    }
-  }, [session]);
 
   useEffect(() => {
     setMountedTabs(prev => {
@@ -215,9 +187,6 @@ export default function AdminDashboard({
               onUpdateStatus={onUpdateStatus}
               onDeleteOrder={onDeleteOrder}
               onRefreshOrders={onRefreshOrders}
-              onSyncCodPilot={() => handleTriggerCodPilotSync({ silent: false })}
-              isSyncingCodPilot={isSyncingCodPilot}
-              lastCodPilotSyncAt={lastCodPilotSyncAt}
               onResendCodPilot={onResendCodPilot}
             />
           </div>
