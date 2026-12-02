@@ -1166,6 +1166,7 @@ export default function App() {
       const codpilotOnly = Boolean(opts.codpilotOnly);
 
       if (codpilotOnly && existingDraftId) {
+        void triggerCodPilotOrderPush(existingDraftId, { isAbandoned: true, keepalive: useKeepalive });
         return { id: existingDraftId };
       }
 
@@ -1200,6 +1201,9 @@ export default function App() {
           body: JSON.stringify(keepaliveBody)
         }).catch(() => {});
 
+        if (sendToCodPilot && clientUuid) {
+          void triggerCodPilotOrderPush(clientUuid, { isAbandoned: true, keepalive: true });
+        }
         return clientUuid ? { id: clientUuid } : null;
       }
 
@@ -1214,6 +1218,9 @@ export default function App() {
 
         if (!updErr && updated) {
           setOrders(prev => prev.map(o => o.id === updated.id ? { ...o, ...updated } : o));
+          if (sendToCodPilot) {
+            void triggerCodPilotOrderPush(updated.id, { isAbandoned: true });
+          }
           return updated;
         }
       }
@@ -1226,6 +1233,9 @@ export default function App() {
 
       if (!insErr && inserted) {
         setOrders(prev => (prev.some(o => o.id === inserted.id) ? prev : [inserted, ...prev]));
+        if (sendToCodPilot) {
+          void triggerCodPilotOrderPush(inserted.id, { isAbandoned: true });
+        }
         return inserted;
       }
       return null;
