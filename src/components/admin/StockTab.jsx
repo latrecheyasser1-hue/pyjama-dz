@@ -1,9 +1,10 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
-import { Plus, Trash2, Edit2, Upload, Check, X, Layers, PlusCircle, MinusCircle, Printer, Image as ImageIcon, Barcode as BarcodeIcon, Pipette, Tag, Eye, EyeOff } from 'lucide-react';
+import { Plus, Trash2, Edit2, Upload, Check, X, Layers, PlusCircle, MinusCircle, Printer, Image as ImageIcon, Barcode as BarcodeIcon, Pipette, Tag, Eye, EyeOff, ExternalLink } from 'lucide-react';
 import ConfirmModal from './ConfirmModal';
 import { showToast } from '../../utils/toast';
 import { formatPrice } from '../../utils/formatUtils';
 import { sanitizeParentSku } from '../../utils/codpilotSku';
+import { buildProductPath } from '../../utils/storeUrl';
 import { supabase } from '../../lib/supabaseClient';
 import { uploadImageToR2 } from '../../services/imageService';
 import { IMAGE_FILE_ACCEPT, isSupportedImageFile, prepareImageForUpload } from '../../utils/imageUpload';
@@ -1960,26 +1961,60 @@ export default function StockTab({ products, onAddProduct, onUpdateProduct, onDe
                         </span>
                       )}
                       <div style={{ position: 'absolute', top: 10, right: 10, display: 'flex', gap: 6 }}>
-                        {stockMode === 'livraison' && (
-                          <button
-                            type="button"
-                            onClick={(e) => { e.stopPropagation(); handleToggleProductVisibility(p); }}
-                            style={{
-                              background: isProductHiddenFromStore(p) ? '#FEF2F2' : '#F0FDF4',
-                              border: isProductHiddenFromStore(p) ? '1px solid #FCA5A5' : '1px solid #86EFAC',
-                              padding: 8,
-                              borderRadius: '50%',
-                              cursor: 'pointer',
-                              boxShadow: '0 2px 6px rgba(0,0,0,0.2)',
-                              display: 'flex',
-                              alignItems: 'center',
-                              justifyContent: 'center'
-                            }}
-                            title={isProductHiddenFromStore(p) ? "المنتج مخفي حالياً — انقر لإظهاره على المتجر للزبائن" : "المنتج ظاهر حالياً — انقر لإخفائه من المتجر للزبائن"}
-                          >
-                            {isProductHiddenFromStore(p) ? <EyeOff size={16} color="#DC2626" /> : <Eye size={16} color="#16A34A" />}
-                          </button>
-                        )}
+                        {stockMode === 'livraison' && (() => {
+                          const prodPath = buildProductPath(p, categoriesList, filteredProductsByMode);
+                          const isLocal = typeof window !== 'undefined' && /^(localhost|127\.0\.0\.1)$/i.test(window.location.hostname);
+                          const storeHref = `${isLocal ? window.location.origin : 'https://www.pyjama-dz.net'}${prodPath}`;
+                          return (
+                            <>
+                              <a
+                                href={storeHref}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  if (isProductHiddenFromStore(p)) {
+                                    e.preventDefault();
+                                    showToast('هذا المنتج مخفي حالياً من المتجر — انقر على أيقونة العين لإظهاره أولاً', 'info');
+                                  }
+                                }}
+                                style={{
+                                  background: 'white',
+                                  border: '1px solid #FBCFE8',
+                                  padding: 8,
+                                  borderRadius: '50%',
+                                  cursor: 'pointer',
+                                  boxShadow: '0 2px 6px rgba(0,0,0,0.2)',
+                                  display: 'flex',
+                                  alignItems: 'center',
+                                  justifyContent: 'center',
+                                  textDecoration: 'none'
+                                }}
+                                title="فتح صفحة المنتج مباشرة في المتجر"
+                              >
+                                <ExternalLink size={16} color="#9F1239" />
+                              </a>
+                              <button
+                                type="button"
+                                onClick={(e) => { e.stopPropagation(); handleToggleProductVisibility(p); }}
+                                style={{
+                                  background: isProductHiddenFromStore(p) ? '#FEF2F2' : '#F0FDF4',
+                                  border: isProductHiddenFromStore(p) ? '1px solid #FCA5A5' : '1px solid #86EFAC',
+                                  padding: 8,
+                                  borderRadius: '50%',
+                                  cursor: 'pointer',
+                                  boxShadow: '0 2px 6px rgba(0,0,0,0.2)',
+                                  display: 'flex',
+                                  alignItems: 'center',
+                                  justifyContent: 'center'
+                                }}
+                                title={isProductHiddenFromStore(p) ? "المنتج مخفي حالياً — انقر لإظهاره على المتجر للزبائن" : "المنتج ظاهر حالياً — انقر لإخفائه من المتجر للزبائن"}
+                              >
+                                {isProductHiddenFromStore(p) ? <EyeOff size={16} color="#DC2626" /> : <Eye size={16} color="#16A34A" />}
+                              </button>
+                            </>
+                          );
+                        })()}
                         <button type="button" onClick={() => handlePrintBarcodeDirectly(p)} style={{ background: 'white', border: 'none', padding: 8, borderRadius: '50%', cursor: 'pointer', boxShadow: '0 2px 6px rgba(0,0,0,0.2)' }} title="طباعة SKU / الكود">
                           <BarcodeIcon size={16} color="#4F46E5" />
                         </button>
