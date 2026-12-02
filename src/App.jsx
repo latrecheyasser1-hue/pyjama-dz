@@ -334,13 +334,13 @@ export default function App() {
       hasRecentLocalMutation = Boolean(mutAt && (Date.now() - mutAt < 60000));
     } catch {}
 
-    // Instant zero-network render if browser bootstrap cache is fresh (<90s)
+    // Instant zero-network render if browser bootstrap cache is fresh (<30s)
     if (!isLocalHost && !hasRecentLocalMutation) {
       try {
         const bootTime = Number(localStorage.getItem('pyjama_bootstrap_cache_time') || 0);
         const cachedProds = localStorage.getItem('pyjama_products_cache');
         const cachedSettings = localStorage.getItem('pyjama_settings_cache');
-        if (bootTime && (Date.now() - bootTime < 90000) && cachedProds && cachedSettings) {
+        if (bootTime && (Date.now() - bootTime < 30000) && cachedProds && cachedSettings) {
           const parsedProds = JSON.parse(cachedProds);
           if (Array.isArray(parsedProds) && parsedProds.length > 0) {
             setProducts(parsedProds.map(normalizeProduct));
@@ -407,6 +407,22 @@ export default function App() {
       console.error('Initial data fetch error:', err);
     });
   };
+
+  // Refresh public catalog prices/stock when a visitor returns to an old open tab (>2 min)
+  useEffect(() => {
+    const handleVisibilityRefresh = () => {
+      if (document.visibilityState !== 'visible') return;
+      if (checkIsAdminPath()) return;
+      try {
+        const bootTime = Number(localStorage.getItem('pyjama_bootstrap_cache_time') || 0);
+        if (!bootTime || (Date.now() - bootTime > 120000)) {
+          fetchPublicBootstrap().catch(() => {});
+        }
+      } catch {}
+    };
+    document.addEventListener('visibilitychange', handleVisibilityRefresh);
+    return () => document.removeEventListener('visibilitychange', handleVisibilityRefresh);
+  }, []);
 
   // On-demand loader ONLY if navigating client-side from non-admin into an admin route later
   useEffect(() => {

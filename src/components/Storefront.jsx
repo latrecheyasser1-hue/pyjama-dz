@@ -2506,15 +2506,43 @@ export default function Storefront({ products, orders = [], settings, onPlaceOrd
     return () => window.removeEventListener('popstate', handleRoutePopState);
   }, []);
 
-  // If active product gets hidden by store owner in realtime, close detail view automatically
+  // Keep active product detail view in sync with fresh catalog data (price, stock, visibility)
   useEffect(() => {
     if (activeDetailProduct) {
       const freshProd = (effectiveProducts || []).find(p => p.id === activeDetailProduct.id);
-      if (freshProd && isProductHiddenFromStore(freshProd)) {
-        setActiveDetailProduct(null);
+      if (freshProd) {
+        if (isProductHiddenFromStore(freshProd)) {
+          setActiveDetailProduct(null);
+        } else if (
+          Number(freshProd.price) !== Number(activeDetailProduct.price) ||
+          Number(freshProd.oldPrice || 0) !== Number(activeDetailProduct.oldPrice || 0) ||
+          freshProd.title !== activeDetailProduct.title ||
+          freshProd.description !== activeDetailProduct.description ||
+          freshProd.colorVariants !== activeDetailProduct.colorVariants
+        ) {
+          setActiveDetailProduct(freshProd);
+        }
       }
     }
   }, [activeDetailProduct, effectiveProducts]);
+
+  // Keep cart item unit prices in sync if a product price changed after being added
+  useEffect(() => {
+    if (!Array.isArray(effectiveProducts) || effectiveProducts.length === 0) return;
+    setCartItems(prev => {
+      if (!Array.isArray(prev) || prev.length === 0) return prev;
+      let changed = false;
+      const next = prev.map(item => {
+        const freshProd = effectiveProducts.find(p => p.id === item.productId);
+        if (freshProd && Number(freshProd.price) !== Number(item.price)) {
+          changed = true;
+          return { ...item, price: freshProd.price, _productRef: freshProd };
+        }
+        return item;
+      });
+      return changed ? next : prev;
+    });
+  }, [effectiveProducts]);
 
   // Close mobile drawer without triggering history.back() when navigating to a new category or page
   const closeMobileMenuForNavigation = () => {
