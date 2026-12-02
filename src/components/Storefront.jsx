@@ -3123,58 +3123,76 @@ export default function Storefront({ products, orders = [], settings, onPlaceOrd
     };
   }, [isCartOpen]);
 
-  // Calculate Top Selling / Trending Hot Sale product IDs automatically from Analytics & Order History
+  // Calculate Top Selling / Trending Hot Sale product IDs strictly from real sales (never 0-sale products)
   const computedHotSaleIds = useMemo(() => {
-    let explicitIds = [];
-    try {
-      if (typeof settings?.hot_sale_products === 'string') {
-        explicitIds = JSON.parse(settings.hot_sale_products);
-      } else if (Array.isArray(settings?.hot_sale_products)) {
-        explicitIds = settings.hot_sale_products;
+    const availableRetailProds = (effectiveProducts || []).filter(p => {
+      if (!p || (p.category && p.category.includes('__')) || isProductHiddenFromStore(p) || getProductTotalStock(p) <= 0) {
+        return false;
       }
-    } catch(e) {}
+      const upperTitle = String(p.title || '').trim().toUpperCase();
+      if (upperTitle.includes('SAMPLE')) return false;
+      return true;
+    });
 
-    explicitIds = (explicitIds || []).filter(Boolean);
-
-    // Filter available retail products with stock > 0 and visible on store
-    const availableRetailProds = (effectiveProducts || []).filter(p => p && (!p.category || !p.category.includes('__')) && !isProductHiddenFromStore(p) && getProductTotalStock(p) > 0);
-    const availableIdSet = new Set(availableRetailProds.map(p => String(p.id)));
-
-    // Only use explicit settings IDs when they match currently visible in-stock products
-    const validExplicitIds = explicitIds.filter(id => availableIdSet.has(String(id)));
-    if (validExplicitIds.length > 0) {
-      return validExplicitIds;
-    }
-
-    // Otherwise, compute automatically from Analytics (Order History)
     const salesCount = {};
+    // Seed from server-aggregated soldCount (present on Edge-cached public catalog)
+    availableRetailProds.forEach(p => {
+      const serverSold = Number(p.soldCount || 0);
+      if (serverSold > 0) {
+        salesCount[String(p.id)] = serverSold;
+      }
+    });
+
+    // If full orders array is loaded (e.g. admin session), compute fresh valid sales counts directly
     if (Array.isArray(orders) && orders.length > 0) {
+      const liveSales = {};
+      const excludedStatuses = new Set(['abandonnee', 'annulee', 'retour', 'account']);
+      const prodByTitle = new Map();
+      availableRetailProds.forEach(p => {
+        const t = String(p.title || '').trim().toUpperCase();
+        if (t) prodByTitle.set(t, p);
+      });
+
       orders.forEach(order => {
+        if (!order || excludedStatuses.has(order.status) || order.deliveryMode === 'reclamation') return;
+        const clientLower = String(order.clientName || '').trim().toLowerCase();
+        if (clientLower === 'test' || clientLower === 'اختبار') return;
         if (Array.isArray(order.items)) {
           order.items.forEach(item => {
-            const pId = item.id || item.productId;
+            if (!item || item.isDiscount || item.isExchangeMeta) return;
+            let pId = item.productId || item.id;
+            if (!pId) {
+              const cleanT = String(item.product || item.title || '').replace(/\s*\([^)]*\)\s*/g, ' ').trim().toUpperCase();
+              const matched = prodByTitle.get(cleanT);
+              if (matched) pId = matched.id;
+            }
             if (pId) {
-              salesCount[pId] = (salesCount[pId] || 0) + (Number(item.quantity || item.qty) || 1);
+              const key = String(pId);
+              liveSales[key] = (liveSales[key] || 0) + Math.max(1, Number(item.quantity || item.qty) || 1);
             }
           });
         }
       });
+
+      Object.keys(liveSales).forEach(k => {
+        salesCount[k] = liveSales[k];
+      });
     }
 
-    // Sort products by sales volume (Analytics) -> discount
-    availableRetailProds.sort((a, b) => {
-      const countA = salesCount[a.id] || 0;
-      const countB = salesCount[b.id] || 0;
-      if (countB !== countA) return countB - countA;
+    // Strictly include ONLY products that actually have real sales (prefer >= 3 sold; fallback to >= 1 sold; NEVER 0 sold)
+    const withMin3Sales = availableRetailProds.filter(p => (salesCount[String(p.id)] || 0) >= 3);
+    const eligibleBestSellers = withMin3Sales.length >= 2
+      ? withMin3Sales
+      : availableRetailProds.filter(p => (salesCount[String(p.id)] || 0) >= 1);
 
-      const discountA = a.oldPrice ? (Number(a.oldPrice) - Number(a.price || 0)) : 0;
-      const discountB = b.oldPrice ? (Number(b.oldPrice) - Number(b.price || 0)) : 0;
-      return discountB - discountA;
+    eligibleBestSellers.sort((a, b) => {
+      const countA = salesCount[String(a.id)] || 0;
+      const countB = salesCount[String(b.id)] || 0;
+      return countB - countA;
     });
 
-    // Return top 8 products so HOT SALE category is NEVER empty!
-    return availableRetailProds.slice(0, 8).map(p => p.id);
-  }, [settings?.hot_sale_products, orders, effectiveProducts]);
+    return eligibleBestSellers.slice(0, 8).map(p => p.id);
+  }, [orders, effectiveProducts]);
 
   const getProductsForCategory = useCallback((cat) => {
     const availableRetail = (effectiveProducts || []).filter(p => p && (!p.category || !p.category.includes('__')) && !isProductHiddenFromStore(p) && getProductTotalStock(p) > 0);
@@ -3186,7 +3204,10 @@ export default function Storefront({ products, orders = [], settings, onPlaceOrd
     if (cId === 'all') return availableRetail;
 
     if (cId === 'hot' || cId === 'bestseller' || cId === 'hot_sale' || cTitle.includes('hot')) {
-      return availableRetail.filter(p => computedHotSaleIds.includes(p.id) || p.isHotSale || p.badge === 'HOT SALE');
+      const rankMap = new Map(computedHotSaleIds.map((id, idx) => [String(id), idx]));
+      return availableRetail
+        .filter(p => rankMap.has(String(p.id)))
+        .sort((a, b) => (rankMap.get(String(a.id)) ?? 999) - (rankMap.get(String(b.id)) ?? 999));
     }
     if (cId === 'solde' || cId === 'promo' || cTitle.includes('solde')) {
       return availableRetail.filter(p => p.oldPrice && Number(p.oldPrice) > Number(p.price || 0));
