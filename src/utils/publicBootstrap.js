@@ -38,7 +38,9 @@ export async function fetchPublicStoreBootstrap({ force = false } = {}) {
 
   inFlightBootstrapPromise = (async () => {
     try {
-      const res = await fetch('/api/codpilot?action=products-cache&bundle=1');
+      const res = await fetch('/api/codpilot?action=products-cache&bundle=1', {
+        cache: 'no-cache'
+      });
       if (!res.ok) return null;
       const data = await res.json();
       if (data && Array.isArray(data.products)) {

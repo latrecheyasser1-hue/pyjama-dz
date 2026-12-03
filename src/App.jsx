@@ -334,22 +334,9 @@ export default function App() {
       hasRecentLocalMutation = Boolean(mutAt && (Date.now() - mutAt < 60000));
     } catch {}
 
-    // Instant zero-network render if browser bootstrap cache is fresh (<30s)
+    // Always paint immediately from localStorage (done in useState init) AND revalidate from Edge CDN on every visit/refresh
     if (!isLocalHost && !hasRecentLocalMutation) {
-      try {
-        const bootTime = Number(localStorage.getItem('pyjama_bootstrap_cache_time') || 0);
-        const cachedProds = localStorage.getItem('pyjama_products_cache');
-        const cachedSettings = localStorage.getItem('pyjama_settings_cache');
-        if (bootTime && (Date.now() - bootTime < 30000) && cachedProds && cachedSettings) {
-          const parsedProds = JSON.parse(cachedProds);
-          if (Array.isArray(parsedProds) && parsedProds.length > 0) {
-            setProducts(parsedProds.map(normalizeProduct));
-            return;
-          }
-        }
-      } catch {}
-
-      const edgeBundle = await fetchPublicStoreBootstrap();
+      const edgeBundle = await fetchPublicStoreBootstrap({ force: true });
       if (edgeBundle && Array.isArray(edgeBundle.products)) {
         const now = Date.now();
         const normalizedList = edgeBundle.products.map(normalizeProduct);
@@ -366,7 +353,12 @@ export default function App() {
             if (!merged.categories || !Array.isArray(merged.categories) || merged.categories.length === 0) {
               merged.categories = DEFAULT_CATEGORIES;
             }
-            try { localStorage.setItem('pyjama_settings_cache', JSON.stringify(merged)); } catch {}
+            try {
+              localStorage.setItem('pyjama_settings_cache', JSON.stringify(merged));
+              if (Array.isArray(merged.categories) && merged.categories.length > 0) {
+                localStorage.setItem('pyjama_dz_categories_cache', JSON.stringify(merged.categories));
+              }
+            } catch {}
             return merged;
           });
         }
@@ -408,14 +400,14 @@ export default function App() {
     });
   };
 
-  // Refresh public catalog prices/stock when a visitor returns to an old open tab (>2 min)
+  // Refresh public catalog prices/stock/categories when a visitor returns to an open tab (>30s)
   useEffect(() => {
     const handleVisibilityRefresh = () => {
       if (document.visibilityState !== 'visible') return;
       if (checkIsAdminPath()) return;
       try {
         const bootTime = Number(localStorage.getItem('pyjama_bootstrap_cache_time') || 0);
-        if (!bootTime || (Date.now() - bootTime > 120000)) {
+        if (!bootTime || (Date.now() - bootTime > 30000)) {
           fetchPublicBootstrap().catch(() => {});
         }
       } catch {}
