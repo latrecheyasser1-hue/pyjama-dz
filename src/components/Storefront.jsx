@@ -5230,28 +5230,7 @@ export default function Storefront({ products, orders = [], settings, onPlaceOrd
             </div>
           )}
 
-          {/* 4. MAZYOUD.COM STYLE EDITORIAL STORY SECTION (SEO BLOCK) ON HOMEPAGE */}
-          {(selectedCategory === 'all' && !searchQuery.trim()) ? (
-            <section className="mazyoud-editorial-story-section animate-fade-in" aria-label="À propos de Pyjama DZ">
-              <div className="mazyoud-editorial-story-card">
-                <h3 className="mazyoud-editorial-title">
-                  {storeNameDisplay || 'Pyjama DZ'} est la boutique N°1 de shopping en ligne de pyjamas et tenues d’intérieur pour femmes en Algérie !
-                </h3>
-
-                <p className="mazyoud-editorial-body">
-                  Explorez les collections exclusives de vêtements de nuit et homewear sur <strong>{storeNameDisplay || 'Pyjama DZ'}</strong>, votre grand magasin en ligne pour le confort et l’élégance à la maison. Chez <strong>{storeNameDisplay || 'Pyjama DZ'}</strong>, nous savons combien chaque femme aspire à s'offrir ce qu’il y a de plus raffiné pour ses moments de détente et de repos. C’est pourquoi nous sélectionnons avec une rigueur absolue des matières nobles et soyeuses : du <strong>satin de soie fluide</strong> au <strong>pur coton naturel respirant</strong>, en passant par nos <strong>ensembles d'automne et d'hiver chaleureux</strong> et nos <strong>trousseaux de mariée prestigieux</strong>.
-                </p>
-
-                <p className="mazyoud-editorial-body">
-                  De la soirée cocooning au coucher paisible, chaque modèle allie coupes flatteuses, finitions de haute couture et douceur incomparable. Nous mettons un point d'honneur à vous faire vivre une expérience de shopping sans pareil : des achats en ligne pratiques, sans tracas et 100% sécurisés, avec un <strong>service de livraison express couvrant l'ensemble des 58 wilayas</strong> d’Algérie, le <strong>paiement en espèces à la livraison</strong> et l'assurance absolue de <strong>pouvoir ouvrir et vérifier votre colis avant de régler</strong> le livreur.
-                </p>
-
-                <p className="mazyoud-editorial-body">
-                  Faites de votre maison un havre de paix et de féminité avec <strong>{storeNameDisplay || 'Pyjama DZ'}</strong>. Découvrez dès maintenant notre gamme complète : pyjamas 2 et 3 pièces, robes de chambre soyeuses, nuisettes romantiques, pantoufles et accessoires d'intérieur, et bien plus encore.
-                </p>
-              </div>
-            </section>
-          ) : searchQuery.trim() ? (
+          {searchQuery.trim() ? (
             <>
               {/* Search Results Header */}
               <div id="products-grid-anchor" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', margin: '24px 0 16px', padding: '0 8px', borderBottom: '2px solid #F1F5F9', paddingBottom: '12px' }}>
@@ -5331,53 +5310,6 @@ export default function Storefront({ products, orders = [], settings, onPlaceOrd
             </>
           ) : null}
         </>
-      )}
-
-      {/* 4. INTERACTIVE FAQ ACCORDION SECTION */}
-      {(selectedCategory === 'all' && !searchQuery.trim() && !activeDetailProduct && !activePage) && (
-        <div id="faq-section" className="storefront-faq-container">
-          <div className="section-title-wrapper">
-            <h2>الأسئلة الشائعة / FAQ</h2>
-            <p>كل ما تحتاجين معرفته حول الطلب، التوصيل والدفع فـ متجر Pyjama DZ</p>
-          </div>
-          <div className="faq-accordion-list">
-            {[
-              {
-                id: 1,
-                q: "كم يستغرق وقت التوصيل إلى ولايتي؟",
-                a: "يتم توصيل الطلبيات فـ مدة تتراوح بين 24 إلى 72 ساعة كأقصى حد لجميع الولايات الـ 58. نقوم بتأكيد الطلب عبر رسائل الواتساب (WhatsApp) أو عبر الهاتف مباشرة بعد إرسالك للنموذج."
-              },
-              {
-                id: 2,
-                q: "هل يمكنني فتح الطرد والتأكد من البيجاما قبل الدفع؟",
-                a: "نعم 100%! نحن نضمن لك حق معاينة وفحص الطلبية قبل دفع المبلغ للموزع للحفاظ على ثقتكم التامة فـ جودة منتجاتنا."
-              },
-              {
-                id: 4,
-                q: "ما هي سياسة الإرجاع، الاستبدال واسترداد الأموال (Remboursement)؟",
-                a: "نعم بكل تأكيد! يحق لزبائننا الكرام طلب استبدال المنتج أو استرجاع أموالهم كاملة (Remboursement) في مدة أقصاها 4 أيام من تاريخ استلام الطلبية، مع تحمّل الزبون لمصاريف التوصيل. يرجى فقط التواصل مع فريق خدمة الزبائن عبر الواتساب لتنسيق العملية بكل سهولة."
-              }
-            ].map((faq) => (
-              <div key={faq.id} className={`faq-item ${openFaq === faq.id ? 'active' : ''}`}>
-                <button
-                  type="button"
-                  className="faq-question-btn"
-                  onClick={() => setOpenFaq(openFaq === faq.id ? null : faq.id)}
-                >
-                  <span>{faq.q}</span>
-                  <span style={{ fontSize: '1.2rem', transition: 'transform 0.2s', transform: openFaq === faq.id ? 'rotate(180deg)' : 'rotate(0)' }}>
-                    ▼
-                  </span>
-                </button>
-                {openFaq === faq.id && (
-                  <div className="faq-answer-content">
-                    {faq.a}
-                  </div>
-                )}
-              </div>
-            ))}
-          </div>
-        </div>
       )}
 
       {/* 4b. LUXURY INSTAGRAM REELS AUTOPLAY SHOWCASE ABOVE FOOTER */}
