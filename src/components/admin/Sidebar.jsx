@@ -177,7 +177,7 @@ export default function Sidebar({ activeTab, setActiveTab, newOrdersCount, aband
       {/* Bottom Controls */}
       <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', paddingTop: '20px', borderTop: '1px solid rgba(255,255,255,0.1)' }}>
         <button
-          onClick={playNotificationSound}
+          onClick={() => playNotificationSound(true)}
           style={{
             display: 'flex',
             alignItems: 'center',

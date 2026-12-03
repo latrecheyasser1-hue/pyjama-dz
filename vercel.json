@@ -32,7 +32,7 @@
   ],
   "headers": [
     {
-      "source": "/((?!assets/.*|api/products-cache|api/codpilot|.*\\.(?:webp|png|jpg|jpeg|svg|ico|woff2)).*)",
+      "source": "/((?!assets/.*|api/products-cache|api/codpilot|.*\\.(?:webp|png|jpg|jpeg|svg|ico|woff2|mp3)).*)",
       "headers": [
         {
           "key": "Cache-Control",
@@ -58,7 +58,7 @@
       ]
     },
     {
-      "source": "/(.*\\.(?:webp|png|jpg|jpeg|svg|ico|woff2))",
+      "source": "/(.*\\.(?:webp|png|jpg|jpeg|svg|ico|woff2|mp3))",
       "headers": [
         {
           "key": "Cache-Control",
