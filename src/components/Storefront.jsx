@@ -4196,12 +4196,24 @@ export default function Storefront({ products, orders = [], settings, onPlaceOrd
             onClick={() => {
               if (isCartOpen) closeCartDrawer();
               setIsMobileMenuOpen(false);
+              savedHomeScrollPosRef.current = 0;
+              const wasNotHome = Boolean(activePage || selectedCategory !== 'all' || searchQuery.trim() || activeDetailProduct);
               setActivePage(null);
               setSelectedCategory('all');
               setSearchQuery('');
               setTempSearchQuery('');
               setActiveDetailProduct(null);
-              window.scrollTo({ top: 0, behavior: 'smooth' });
+              if (wasNotHome) {
+                window.scrollTo({ top: 0, behavior: 'instant' });
+                document.documentElement.scrollTop = 0;
+                document.body.scrollTop = 0;
+                requestAnimationFrame(() => {
+                  window.scrollTo({ top: 0, behavior: 'instant' });
+                  setTimeout(() => window.scrollTo({ top: 0, behavior: 'instant' }), 60);
+                });
+              } else {
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }
             }}
             style={{ cursor: 'pointer' }}
           >
@@ -4430,10 +4442,11 @@ export default function Storefront({ products, orders = [], settings, onPlaceOrd
                 type="button" 
                 className="hero-cta-btn"
                 onClick={() => {
-                  setActivePage('shop');
-                  setSelectedCategory('all');
-                  setVisibleProductCount(12);
-                  window.scrollTo({ top: 0, behavior: 'smooth' });
+                  const target = document.getElementById('home-categories-section');
+                  if (target) {
+                    const y = target.getBoundingClientRect().top + window.scrollY - 96;
+                    window.scrollTo({ top: Math.max(0, y), behavior: 'smooth' });
+                  }
                 }}
               >
                 <span>تسوقي الآن</span>
@@ -5062,7 +5075,7 @@ export default function Storefront({ products, orders = [], settings, onPlaceOrd
           {/* 3. VISUAL CATEGORY IMAGE SHOWCASE (INFINITE 360° CIRCULAR HORIZONTAL CAROUSEL) */}
           {(selectedCategory === 'all' && !searchQuery.trim()) && (
             <>
-              <div className="luxury-editorial-categories-wrapper">
+              <div id="home-categories-section" className="luxury-editorial-categories-wrapper">
                 <div className="luxury-editorial-header">
                   <span className="luxury-editorial-badge">— SÉLECTION & COLLECTIONS —</span>
                   <h2 className="luxury-editorial-title">L'Art de la Nuit & de l'Élégance</h2>
@@ -6784,12 +6797,24 @@ export default function Storefront({ products, orders = [], settings, onPlaceOrd
           onClick={() => {
             if (isCartOpen) closeCartDrawer();
             setIsMobileMenuOpen(false);
+            savedHomeScrollPosRef.current = 0;
+            const wasNotHome = Boolean(activePage || selectedCategory !== 'all' || searchQuery.trim() || activeDetailProduct);
             setActivePage(null);
             setSelectedCategory('all');
             setSearchQuery('');
             setTempSearchQuery('');
             setActiveDetailProduct(null);
-            window.scrollTo({ top: 0, behavior: 'smooth' });
+            if (wasNotHome) {
+              window.scrollTo({ top: 0, behavior: 'instant' });
+              document.documentElement.scrollTop = 0;
+              document.body.scrollTop = 0;
+              requestAnimationFrame(() => {
+                window.scrollTo({ top: 0, behavior: 'instant' });
+                setTimeout(() => window.scrollTo({ top: 0, behavior: 'instant' }), 60);
+              });
+            } else {
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }
           }}
         >
           <Home size={20} />
