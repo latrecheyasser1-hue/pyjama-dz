@@ -4573,6 +4573,162 @@ textarea,
 }
 
 /* ========================================================
+   DEDICATED HOT SALE BEST-SELLERS CAROUSEL SECTION
+   ======================================================== */
+.pyjama-hotsale-section {
+  margin-top: 8px;
+  padding-top: 22px;
+  border-top: 1px solid rgba(128, 0, 32, 0.08);
+}
+
+.pyjama-hotsale-eyebrow {
+  color: #B91C1C;
+  background: linear-gradient(135deg, #FEF2F2 0%, #FFFBEB 100%);
+  border: 1px solid #FECACA;
+  padding: 4px 14px;
+  border-radius: 999px;
+  margin-bottom: 8px;
+}
+
+.pyjama-hotsale-card {
+  width: 100%;
+  background: #FFFFFF;
+  border-radius: 22px;
+  padding: 12px 12px 16px;
+  border: 1.5px solid #ECE5DE;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.06);
+  box-sizing: border-box;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  text-align: center;
+  transition: box-shadow 0.35s ease, border-color 0.35s ease;
+}
+
+.pyjama-hotsale-img-wrap {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 1 / 1.05;
+  border-radius: 16px;
+  background: #F8F5F2;
+  overflow: hidden;
+  margin-bottom: 12px;
+}
+
+.pyjama-hotsale-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.pyjama-hotsale-img-placeholder {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 2.5rem;
+}
+
+.pyjama-hotsale-pill {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  background: linear-gradient(135deg, #800020 0%, #B91C1C 100%);
+  color: #FFFFFF;
+  font-family: var(--font-arabic, 'Cairo', sans-serif);
+  font-size: 0.72rem;
+  font-weight: 800;
+  padding: 4px 10px;
+  border-radius: 999px;
+  box-shadow: 0 4px 12px rgba(128, 0, 32, 0.32);
+  white-space: nowrap;
+}
+
+.pyjama-hotsale-discount {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  background: #1E293B;
+  color: #FDE68A;
+  font-family: var(--font-primary, 'Outfit', sans-serif);
+  font-size: 0.72rem;
+  font-weight: 800;
+  padding: 4px 8px;
+  border-radius: 999px;
+}
+
+.pyjama-hotsale-body {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 0 4px;
+}
+
+.pyjama-hotsale-title {
+  font-family: var(--font-arabic, 'Cairo', 'Outfit', sans-serif);
+  font-size: 1.02rem;
+  font-weight: 800;
+  color: #1E293B;
+  margin: 0;
+  line-height: 1.35;
+  display: -webkit-box;
+  -webkit-line-clamp: 1;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  width: 100%;
+}
+
+.pyjama-hotsale-price-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
+  gap: 8px;
+}
+
+.pyjama-hotsale-price {
+  font-family: var(--font-arabic, 'Cairo', 'Outfit', sans-serif);
+  font-size: 1.15rem;
+  font-weight: 900;
+  color: #800020;
+}
+
+.pyjama-hotsale-old-price {
+  font-family: var(--font-arabic, 'Cairo', 'Outfit', sans-serif);
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: #94A3B8;
+  text-decoration: line-through;
+}
+
+.pyjama-hotsale-cta {
+  width: 100%;
+  margin-top: 2px;
+  border: none;
+  border-radius: 999px;
+  padding: 10px 16px;
+  background: linear-gradient(135deg, #800020 0%, #A91D3A 100%);
+  color: #FFFFFF;
+  font-family: var(--font-arabic, 'Cairo', sans-serif);
+  font-size: 0.9rem;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  cursor: pointer;
+  box-shadow: 0 8px 18px rgba(128, 0, 32, 0.24);
+  transition: transform 0.2s ease, box-shadow 0.2s ease;
+}
+
+.pyjama-hotsale-cta:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 10px 22px rgba(128, 0, 32, 0.34);
+}
+
+/* ========================================================
    MAZYOUD-STYLE FRAMED SQUARE CATEGORY CARD (NON-FULL-WIDTH)
    ======================================================== */
 .mazyoud-framed-category-card {

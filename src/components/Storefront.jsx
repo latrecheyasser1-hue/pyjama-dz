@@ -5061,39 +5061,134 @@ export default function Storefront({ products, orders = [], settings, onPlaceOrd
         <>
           {/* 3. VISUAL CATEGORY IMAGE SHOWCASE (INFINITE 360° CIRCULAR HORIZONTAL CAROUSEL) */}
           {(selectedCategory === 'all' && !searchQuery.trim()) && (
-            <div className="luxury-editorial-categories-wrapper">
-              <div className="luxury-editorial-header">
-                <span className="luxury-editorial-badge">— SÉLECTION & COLLECTIONS —</span>
-                <h2 className="luxury-editorial-title">L'Art de la Nuit & de l'Élégance</h2>
-                <p className="luxury-editorial-sub">تشكيلات حصرية مصممة لراحتكِ وسحركِ الدائم في المنزل</p>
+            <>
+              <div className="luxury-editorial-categories-wrapper">
+                <div className="luxury-editorial-header">
+                  <span className="luxury-editorial-badge">— SÉLECTION & COLLECTIONS —</span>
+                  <h2 className="luxury-editorial-title">L'Art de la Nuit & de l'Élégance</h2>
+                  <p className="luxury-editorial-sub">تشكيلات حصرية مصممة لراحتكِ وسحركِ الدائم في المنزل</p>
+                </div>
+                {(() => {
+                  const isHotCat = (cat) => {
+                    if (!cat) return false;
+                    const cid = (cat.id || '').toLowerCase().trim();
+                    const ctitle = (cat.title || cat.name || '').toLowerCase().trim();
+                    return cid === 'hot_sale' || cid === 'hot' || cid === 'bestseller' || ctitle.includes('hot');
+                  };
+                  const rawCats = visibleCategoriesList.filter(cat => cat && cat.id !== 'all' && !isHotCat(cat));
+                  const carouselCats = rawCats.length > 0
+                    ? rawCats
+                    : DEFAULT_CATEGORIES.filter(cat => cat && cat.id !== 'all' && !isHotCat(cat));
+                  return (
+                    <InfiniteCategoryCarousel
+                      categories={carouselCats}
+                      onSelectCategory={(catId) => {
+                        savedHomeScrollPosRef.current = window.scrollY || document.documentElement.scrollTop || 0;
+                        setSelectedCategory(catId);
+                        setCategoryOrigin('home');
+                        setActivePage('shop');
+                        setVisibleProductCount(12);
+                        window.scrollTo({ top: 0, behavior: 'smooth' });
+                      }}
+                      renderCard={(cat, idx, handleSelect) => (
+                        <CategoryShowcaseCard
+                          cat={cat}
+                          catProducts={effectiveProducts}
+                          onSelectCategory={handleSelect}
+                          idx={idx}
+                        />
+                      )}
+                    />
+                  );
+                })()}
               </div>
+
+              {/* 3B. DEDICATED HOT SALE BEST-SELLERS CAROUSEL (AUTO-HIDES IF EMPTY) */}
               {(() => {
-                const carouselCats = visibleCategoriesList.filter(cat => cat && cat.id !== 'all').length > 0
-                  ? visibleCategoriesList.filter(cat => cat && cat.id !== 'all')
-                  : DEFAULT_CATEGORIES.filter(cat => cat && cat.id !== 'all');
+                const hotSaleProducts = getProductsForCategory({ id: 'hot_sale' });
+                if (!hotSaleProducts || hotSaleProducts.length === 0) return null;
                 return (
-                  <InfiniteCategoryCarousel
-                    categories={carouselCats}
-                    onSelectCategory={(catId) => {
-                      savedHomeScrollPosRef.current = window.scrollY || document.documentElement.scrollTop || 0;
-                      setSelectedCategory(catId);
-                      setCategoryOrigin('home');
-                      setActivePage('shop');
-                      setVisibleProductCount(12);
-                      window.scrollTo({ top: 0, behavior: 'smooth' });
-                    }}
-                    renderCard={(cat, idx, handleSelect) => (
-                      <CategoryShowcaseCard
-                        cat={cat}
-                        catProducts={effectiveProducts}
-                        onSelectCategory={handleSelect}
-                        idx={idx}
-                      />
-                    )}
-                  />
+                  <section className="luxury-editorial-categories-wrapper pyjama-hotsale-section" dir="rtl">
+                    <div className="luxury-editorial-header">
+                      <span className="luxury-editorial-badge pyjama-hotsale-eyebrow">— 🔥 HOT SALE —</span>
+                      <h2 className="luxury-editorial-title">الأكثر مبيعاً هذا الأسبوع</h2>
+                      <p className="luxury-editorial-sub">الموديلات الأكثر طلباً من زبوناتنا — اطلبيها مباشرة قبل نفاد الكمية</p>
+                    </div>
+                    <InfiniteCategoryCarousel
+                      variant="product"
+                      categories={hotSaleProducts}
+                      onSelectCategory={(prod) => {
+                        savedHomeScrollPosRef.current = window.scrollY || document.documentElement.scrollTop || 0;
+                        setActiveDetailProduct(prod);
+                        window.scrollTo({ top: 0, behavior: 'smooth' });
+                      }}
+                      renderCard={(prod, idx, handleSelect) => {
+                        const primaryImg =
+                          prod.image ||
+                          (Array.isArray(prod.images) && prod.images[0]) ||
+                          (Array.isArray(prod.colorVariants) && prod.colorVariants.find(cv => cv?.image)?.image) ||
+                          '';
+                        const priceVal = Number(prod.price || 0);
+                        const oldPriceVal = Number(prod.oldPrice || 0);
+                        const hasDiscount = oldPriceVal > priceVal && priceVal > 0;
+                        const discountPct = hasDiscount ? Math.round(((oldPriceVal - priceVal) / oldPriceVal) * 100) : 0;
+
+                        return (
+                          <div
+                            className="pyjama-hotsale-card"
+                            dir="rtl"
+                            onClick={() => handleSelect(prod)}
+                          >
+                            <div className="pyjama-hotsale-img-wrap">
+                              {primaryImg ? (
+                                <img
+                                  src={primaryImg}
+                                  alt={prod.title || 'Hot Sale'}
+                                  className="pyjama-hotsale-img"
+                                  loading={idx < 2 ? 'eager' : 'lazy'}
+                                  draggable={false}
+                                />
+                              ) : (
+                                <div className="pyjama-hotsale-img-placeholder">🔥</div>
+                              )}
+                              <span className="pyjama-hotsale-pill">🔥 الأكثر طلباً</span>
+                              {hasDiscount && discountPct >= 5 && (
+                                <span className="pyjama-hotsale-discount">-{discountPct}%</span>
+                              )}
+                            </div>
+
+                            <div className="pyjama-hotsale-body">
+                              <h3 className="pyjama-hotsale-title">{prod.title}</h3>
+                              <div className="pyjama-hotsale-price-row">
+                                <span className="pyjama-hotsale-price">
+                                  {priceVal.toLocaleString('fr-DZ')} دج
+                                </span>
+                                {hasDiscount && (
+                                  <span className="pyjama-hotsale-old-price">
+                                    {oldPriceVal.toLocaleString('fr-DZ')} دج
+                                  </span>
+                                )}
+                              </div>
+                              <button
+                                type="button"
+                                className="pyjama-hotsale-cta"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  handleSelect(prod);
+                                }}
+                              >
+                                <span>أطلبي الآن</span>
+                                <span aria-hidden="true">←</span>
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      }}
+                    />
+                  </section>
                 );
               })()}
-            </div>
+            </>
           )}
 
           {searchQuery.trim() ? (

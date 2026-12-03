@@ -12,7 +12,8 @@ import { ChevronLeft, ChevronRight } from 'lucide-react';
 export default function InfiniteCategoryCarousel({
   categories = [],
   renderCard,
-  onSelectCategory
+  onSelectCategory,
+  variant = 'category'
 }) {
   const stageRef = useRef(null);
   const gestureRef = useRef({
@@ -175,7 +176,7 @@ export default function InfiniteCategoryCarousel({
   const dragRatio = cardStep > 0 ? dragX / cardStep : 0;
 
   return (
-    <div className="pyjama-arc-carousel" dir="ltr">
+    <div className={`pyjama-arc-carousel ${variant === 'product' ? 'is-product-variant' : ''}`} dir="ltr">
       <style>{`
         .pyjama-arc-carousel {
           position: relative;
@@ -221,20 +222,27 @@ export default function InfiniteCategoryCarousel({
           border-radius: 22px !important;
           transition: box-shadow 0.4s ease, border-color 0.4s ease;
         }
-        .pyjama-arc-slot.is-center .mazyoud-framed-category-card {
-          border-color: rgba(128, 0, 32, 0.34) !important;
-          box-shadow: 0 20px 44px rgba(74, 14, 28, 0.16), 0 0 0 1.5px rgba(217, 119, 6, 0.22) !important;
+        .pyjama-arc-slot.is-center .mazyoud-framed-category-card,
+        .pyjama-arc-slot.is-center .pyjama-hotsale-card {
+          border-color: rgba(128, 0, 32, 0.36) !important;
+          box-shadow: 0 20px 44px rgba(74, 14, 28, 0.16), 0 0 0 1.5px rgba(217, 119, 6, 0.24) !important;
         }
-        .pyjama-arc-slot .mazyoud-framed-image-box {
+        .pyjama-arc-slot .mazyoud-framed-image-box,
+        .pyjama-arc-slot .pyjama-hotsale-img-wrap {
           overflow: hidden !important;
         }
-        .pyjama-arc-slot .mazyoud-framed-cat-img {
+        .pyjama-arc-slot .mazyoud-framed-cat-img,
+        .pyjama-arc-slot .pyjama-hotsale-img {
           transform: scale(var(--arc-img-zoom, 1));
           transition: transform 0.54s cubic-bezier(0.22, 1, 0.36, 1);
           will-change: transform;
         }
-        .pyjama-arc-slot.is-dragging-slot .mazyoud-framed-cat-img {
+        .pyjama-arc-slot.is-dragging-slot .mazyoud-framed-cat-img,
+        .pyjama-arc-slot.is-dragging-slot .pyjama-hotsale-img {
           transition: none;
+        }
+        .pyjama-arc-carousel.is-product-variant .pyjama-arc-stage {
+          height: 515px;
         }
         .pyjama-arc-nav {
           position: absolute;
@@ -295,6 +303,9 @@ export default function InfiniteCategoryCarousel({
           }
           .pyjama-arc-stage {
             height: 495px;
+          }
+          .pyjama-arc-carousel.is-product-variant .pyjama-arc-stage {
+            height: 460px;
           }
           .pyjama-arc-slot {
             width: min(72vw, 286px);

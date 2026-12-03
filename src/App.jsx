@@ -473,7 +473,7 @@ export default function App() {
     let data = null;
     let error = null;
 
-    if (table === 'products' && !isAdmin && !isLocalHost && !hasRecentLocalMutation) {
+    if (table === 'products' && !isAdmin && !hasRecentLocalMutation) {
       try {
         const edgeRes = await fetch('/api/codpilot?action=products-cache');
         if (edgeRes.ok) {
