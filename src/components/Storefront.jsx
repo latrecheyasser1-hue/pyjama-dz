@@ -21,6 +21,7 @@ import { formatPrice } from '../utils/formatUtils';
 import { IMAGE_FILE_ACCEPT, isSupportedImageFile, prepareImageForUpload } from '../utils/imageUpload';
 import { buildCategoryPath, buildProductPath, parseStorefrontUrl } from '../utils/storeUrl';
 import { trackMetaAddToCart, trackMetaPurchase } from '../utils/metaPixel';
+import InstagramReelsStrip from './InstagramReelsStrip';
 const findCategoryMatch = (prodCategory, categoriesList) => {
   if (!prodCategory || !Array.isArray(categoriesList)) return null;
   const pCat = String(prodCategory).toLowerCase().trim();
@@ -5378,6 +5379,12 @@ export default function Storefront({ products, orders = [], settings, onPlaceOrd
           </div>
         </div>
       )}
+
+      {/* 4b. LUXURY INSTAGRAM REELS AUTOPLAY SHOWCASE ABOVE FOOTER */}
+      <InstagramReelsStrip
+        rawReels={settings?.instagram_reels}
+        instagramProfileUrl={instaUrl}
+      />
 
       {/* 5. LUXURY CONFISERIEDUBONHEUR-STYLE FOOTER */}
       <footer className="whb-footer">

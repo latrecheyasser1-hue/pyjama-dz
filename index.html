@@ -49,20 +49,24 @@
     <link rel="preconnect" href="https://connect.facebook.net" crossorigin />
     <link rel="preconnect" href="https://www.googletagmanager.com" crossorigin />
 
-    <!-- Google Tag (GTM-M5HL3JPC / GA4 G-5NE585ZY50) - Customer Storefront -->
-    <script async src="https://www.googletagmanager.com/gtm.js?id=GTM-M5HL3JPC"></script>
+    <!-- Google Tag (GTM-M5HL3JPC / GA4 G-5NE585ZY50) - Customer Storefront Only -->
     <script>
       window.dataLayer = window.dataLayer || [];
       function gtag(){window.dataLayer.push(arguments);}
       (function() {
         var host = (window.location.hostname || '').toLowerCase();
         var path = (window.location.pathname || '/').toLowerCase();
+        var isLocal = host === 'localhost' || host === '127.0.0.1';
         var isBackoffice = host.indexOf('admin.') === 0 ||
           /^\/(admin|pos|cashier|emballage|embalage|ali)(\/|$)/.test(path);
-        if (isBackoffice) {
+        if (isBackoffice || isLocal) {
           window['ga-disable-G-5NE585ZY50'] = true;
           return;
         }
+        var gtmScript = document.createElement('script');
+        gtmScript.async = true;
+        gtmScript.src = 'https://www.googletagmanager.com/gtm.js?id=GTM-M5HL3JPC';
+        document.head.appendChild(gtmScript);
         gtag('js', new Date());
         gtag('config', 'G-5NE585ZY50', { send_page_view: false });
       })();

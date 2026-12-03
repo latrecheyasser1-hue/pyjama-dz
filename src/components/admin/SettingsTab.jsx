@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
-import { KeyRound, Lock, Save, Globe, Plus, Trash2, Truck, RefreshCw, ShieldCheck } from 'lucide-react';
+import { KeyRound, Lock, Save, Globe, Plus, Trash2, Truck, RefreshCw, ShieldCheck, Video, Upload, ExternalLink, ArrowUp, ArrowDown } from 'lucide-react';
 import { showToast } from '../../utils/toast';
+import { uploadReelVideoToR2 } from '../../services/imageService';
 
 export default function SettingsTab({ settings, onUpdateSettings, currentPin, onChangePin }) {
   // PIN change state
@@ -42,6 +43,29 @@ export default function SettingsTab({ settings, onUpdateSettings, currentPin, on
   const [shippingSavedSuccess, setShippingSavedSuccess] = useState(false);
   const [isSyncingTracking, setIsSyncingTracking] = useState(false);
 
+  const parseReelsList = (raw) => {
+    if (!raw) return [];
+    let arr = raw;
+    if (typeof raw === 'string') {
+      try { arr = JSON.parse(raw); } catch { arr = []; }
+    }
+    if (!Array.isArray(arr)) return [];
+    return arr
+      .filter(it => it && typeof it === 'object')
+      .map((it, idx) => ({
+        id: it.id || `reel_${idx}_${Date.now()}`,
+        videoUrl: String(it.videoUrl || '').trim(),
+        instagramUrl: String(it.instagramUrl || '').trim(),
+        caption: String(it.caption || '').trim()
+      }));
+  };
+
+  // Instagram Reels Showcase state
+  const [reelsList, setReelsList] = useState(() => parseReelsList(settings?.instagram_reels));
+  const [uploadingReelId, setUploadingReelId] = useState(null);
+  const [uploadProgress, setUploadProgress] = useState(0);
+  const [reelsSavedSuccess, setReelsSavedSuccess] = useState(false);
+
   const [isInitialized, setIsInitialized] = useState(false);
 
   useEffect(() => {
@@ -61,6 +85,7 @@ export default function SettingsTab({ settings, onUpdateSettings, currentPin, on
       if (settings.yalidine_api_id !== undefined) setYalidineApiId(settings.yalidine_api_id ?? '');
       if (settings.yalidine_api_token !== undefined) setYalidineApiToken(settings.yalidine_api_token ?? '');
       if (settings.zr_express_api_key !== undefined || settings.zr_express_token !== undefined) setZrExpressApiKey(settings.zr_express_api_key ?? settings.zr_express_token ?? '');
+      if (settings.instagram_reels !== undefined) setReelsList(parseReelsList(settings.instagram_reels));
       setIsInitialized(true);
     }
   }, [settings, isInitialized]);
@@ -158,6 +183,82 @@ export default function SettingsTab({ settings, onUpdateSettings, currentPin, on
     } finally {
       setIsSyncingTracking(false);
     }
+  };
+
+  const handleAddEmptyReel = () => {
+    const newId = `reel_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    setReelsList(prev => [
+      ...prev,
+      {
+        id: newId,
+        videoUrl: '',
+        instagramUrl: instaUrl || 'https://www.instagram.com/pyjama_dz',
+        caption: ''
+      }
+    ]);
+  };
+
+  const handleReelFieldChange = (id, field, value) => {
+    setReelsList(prev => prev.map(r => (r.id === id ? { ...r, [field]: value } : r)));
+  };
+
+  const handleMoveReel = (index, direction) => {
+    const targetIdx = index + direction;
+    if (targetIdx < 0 || targetIdx >= reelsList.length) return;
+    const copy = [...reelsList];
+    const [moved] = copy.splice(index, 1);
+    copy.splice(targetIdx, 0, moved);
+    setReelsList(copy);
+  };
+
+  const handleRemoveReel = (id) => {
+    setReelsList(prev => prev.filter(r => r.id !== id));
+  };
+
+  const handleUploadReelFile = async (reelId, file) => {
+    if (!file) return;
+    setUploadingReelId(reelId);
+    setUploadProgress(5);
+    try {
+      const uploadedUrl = await uploadReelVideoToR2(file, (pct) => setUploadProgress(pct));
+      setReelsList(prev => {
+        const updated = prev.map(r => (r.id === reelId ? { ...r, videoUrl: uploadedUrl } : r));
+        const validToPersist = updated.filter(r => r.videoUrl && r.videoUrl.startsWith('http'));
+        onUpdateSettings({
+          ...settings,
+          instagram_reels: validToPersist
+        });
+        return updated;
+      });
+      showToast('✅ تم رفع الفيديو إلى Cloudflare R2 وحفظه بنجاح!', 'success');
+    } catch (err) {
+      console.error('Reel upload error:', err);
+      showToast(`⚠️ ${err.message || 'حدث خطأ أثناء رفع الفيديو'}`, 'error');
+    } finally {
+      setUploadingReelId(null);
+      setUploadProgress(0);
+    }
+  };
+
+  const handleSaveReels = (e) => {
+    e.preventDefault();
+    const cleaned = reelsList
+      .map(r => ({
+        id: r.id,
+        videoUrl: String(r.videoUrl || '').trim(),
+        instagramUrl: String(r.instagramUrl || instaUrl || 'https://www.instagram.com/pyjama_dz').trim(),
+        caption: String(r.caption || '').trim()
+      }))
+      .filter(r => r.videoUrl.startsWith('http://') || r.videoUrl.startsWith('https://'));
+
+    onUpdateSettings({
+      ...settings,
+      instagram_reels: cleaned
+    });
+    setReelsList(cleaned);
+    setReelsSavedSuccess(true);
+    showToast('✅ تم حفظ فيديوهات Instagram Reels بنجاح!', 'success');
+    setTimeout(() => setReelsSavedSuccess(false), 3000);
   };
 
   return (
@@ -476,6 +577,217 @@ export default function SettingsTab({ settings, onUpdateSettings, currentPin, on
             <button type="submit" className="btn btn-primary" style={{ justifyContent: 'center', padding: '12px 24px', width: 'fit-content' }}>
               <Save size={16} />
               <span>{shippingSavedSuccess ? "✅ تم حفظ إعدادات شركات التوصيل بنجاح !" : "💾 حفظ مفاتيح شركات التوصيل"}</span>
+            </button>
+          </div>
+        </form>
+      </div>
+
+      {/* Instagram Reels Showcase Manager Card */}
+      <div style={{ background: 'white', padding: '24px', borderRadius: '16px', border: '1px solid var(--border-light)', boxShadow: 'var(--shadow-sm)', marginTop: '24px' }}>
+        <div style={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center', marginBottom: '16px' }}>
+          <button
+            type="button"
+            onClick={handleAddEmptyReel}
+            style={{
+              background: 'linear-gradient(135deg, #831843, #DB2777)',
+              color: 'white',
+              border: 'none',
+              padding: '10px 18px',
+              borderRadius: '10px',
+              fontWeight: 800,
+              fontSize: '0.9rem',
+              cursor: 'pointer',
+              display: 'flex',
+              alignItems: 'center',
+              gap: '6px',
+              boxShadow: '0 4px 12px rgba(219, 39, 119, 0.25)'
+            }}
+          >
+            <Plus size={18} />
+            <span>إضافة فيديو Reel جديد</span>
+          </button>
+        </div>
+
+        <form onSubmit={handleSaveReels} style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}>
+          {reelsList.length === 0 ? (
+            <div style={{ textAlign: 'center', padding: '36px 20px', background: '#F8FAFC', borderRadius: '14px', border: '1.5px dashed #CBD5E1', color: '#64748B' }}>
+              <Video size={40} color="#94A3B8" style={{ margin: '0 auto 10px' }} />
+              <p style={{ margin: '0 0 12px', fontWeight: 700, color: '#334155' }}>لا توجد فيديوهات Reels مضافة حالياً</p>
+              <button
+                type="button"
+                onClick={handleAddEmptyReel}
+                style={{ background: '#FFF1F2', color: '#BE123C', border: '1px solid #FECDD3', padding: '8px 16px', borderRadius: '8px', fontWeight: 800, cursor: 'pointer' }}
+              >
+                + أضف أول فيديو Reel الآن
+              </button>
+            </div>
+          ) : (
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))', gap: '16px' }}>
+              {reelsList.map((reel, idx) => {
+                const isUploadingThis = uploadingReelId === reel.id;
+                return (
+                  <div
+                    key={reel.id}
+                    style={{
+                      background: '#F8FAFC',
+                      borderRadius: '14px',
+                      border: '1px solid #E2E8F0',
+                      padding: '14px',
+                      display: 'flex',
+                      gap: '14px',
+                      alignItems: 'stretch'
+                    }}
+                  >
+                    {/* 9:16 Live Preview Box */}
+                    <div style={{
+                      width: '96px',
+                      height: '170px',
+                      borderRadius: '10px',
+                      overflow: 'hidden',
+                      background: '#0F172A',
+                      flexShrink: 0,
+                      position: 'relative',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      border: '1px solid #CBD5E1'
+                    }}>
+                      {reel.videoUrl ? (
+                        <video
+                          src={reel.videoUrl}
+                          muted
+                          loop
+                          autoPlay
+                          playsInline
+                          style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                        />
+                      ) : (
+                        <span style={{ color: '#94A3B8', fontSize: '0.72rem', textAlign: 'center', padding: '6px', fontWeight: 700 }}>
+                          لا يوجد فيديو بعد
+                        </span>
+                      )}
+                      <span style={{
+                        position: 'absolute',
+                        top: 6,
+                        right: 6,
+                        background: 'rgba(0,0,0,0.65)',
+                        color: 'white',
+                        fontSize: '0.7rem',
+                        fontWeight: 800,
+                        padding: '2px 6px',
+                        borderRadius: '6px'
+                      }}>
+                        #{idx + 1}
+                      </span>
+                    </div>
+
+                    {/* Controls & Inputs */}
+                    <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: '8px', minWidth: 0 }}>
+                      <label style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        gap: '6px',
+                        padding: '8px 10px',
+                        borderRadius: '8px',
+                        background: isUploadingThis ? '#FEF3C7' : '#FFF1F2',
+                        color: isUploadingThis ? '#92400E' : '#BE123C',
+                        border: `1px solid ${isUploadingThis ? '#FDE68A' : '#FECDD3'}`,
+                        fontWeight: 800,
+                        fontSize: '0.8rem',
+                        cursor: isUploadingThis ? 'wait' : 'pointer'
+                      }}>
+                        <Upload size={15} />
+                        <span>
+                          {isUploadingThis
+                            ? `جاري الرفع لـ R2... (${uploadProgress}%)`
+                            : (reel.videoUrl ? '🔄 تغيير ملف الفيديو (.mp4)' : '📤 رفع فيديو Reel (.mp4)')}
+                        </span>
+                        <input
+                          type="file"
+                          accept="video/mp4,video/quicktime,video/webm,.mp4,.mov,.webm"
+                          disabled={Boolean(uploadingReelId)}
+                          style={{ display: 'none' }}
+                          onChange={(e) => {
+                            const f = e.target.files?.[0];
+                            if (f) handleUploadReelFile(reel.id, f);
+                            e.target.value = '';
+                          }}
+                        />
+                      </label>
+
+                      <input
+                        type="url"
+                        value={reel.instagramUrl}
+                        onChange={(e) => handleReelFieldChange(reel.id, 'instagramUrl', e.target.value)}
+                        className="form-input"
+                        placeholder="رابط الـ Reel في إنستغرام (https://www.instagram.com/reel/...)"
+                        style={{ background: 'white', fontSize: '0.8rem', padding: '7px 10px', direction: 'ltr' }}
+                      />
+
+                      <input
+                        type="text"
+                        value={reel.caption}
+                        onChange={(e) => handleReelFieldChange(reel.id, 'caption', e.target.value)}
+                        className="form-input"
+                        placeholder="عنوان قصير اختياري (مثال: تشكيلة الشتاء ✨)"
+                        style={{ background: 'white', fontSize: '0.8rem', padding: '7px 10px' }}
+                      />
+
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 'auto', paddingTop: '4px' }}>
+                        <div style={{ display: 'flex', gap: '4px' }}>
+                          <button
+                            type="button"
+                            disabled={idx === 0}
+                            onClick={() => handleMoveReel(idx, -1)}
+                            title="تقديم"
+                            style={{ background: 'white', border: '1px solid #CBD5E1', borderRadius: '6px', padding: '4px 6px', cursor: idx === 0 ? 'not-allowed' : 'pointer', opacity: idx === 0 ? 0.4 : 1 }}
+                          >
+                            <ArrowUp size={14} />
+                          </button>
+                          <button
+                            type="button"
+                            disabled={idx === reelsList.length - 1}
+                            onClick={() => handleMoveReel(idx, 1)}
+                            title="تأخير"
+                            style={{ background: 'white', border: '1px solid #CBD5E1', borderRadius: '6px', padding: '4px 6px', cursor: idx === reelsList.length - 1 ? 'not-allowed' : 'pointer', opacity: idx === reelsList.length - 1 ? 0.4 : 1 }}
+                          >
+                            <ArrowDown size={14} />
+                          </button>
+                          {reel.instagramUrl && (
+                            <a
+                              href={reel.instagramUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              title="تجربة رابط إنستغرام"
+                              style={{ background: 'white', border: '1px solid #CBD5E1', borderRadius: '6px', padding: '4px 6px', color: '#DB2777', display: 'inline-flex', alignItems: 'center' }}
+                            >
+                              <ExternalLink size={14} />
+                            </a>
+                          )}
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveReel(reel.id)}
+                          title="حذف هذا الـ Reel"
+                          style={{ background: '#FEF2F2', color: '#DC2626', border: '1px solid #FECACA', borderRadius: '6px', padding: '4px 8px', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '4px', fontSize: '0.76rem', fontWeight: 800 }}
+                        >
+                          <Trash2 size={13} />
+                          <span>حذف</span>
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
+          <div style={{ display: 'flex', justifyContent: 'flex-start', marginTop: '4px' }}>
+            <button type="submit" className="btn btn-primary" style={{ justifyContent: 'center', padding: '12px 24px', width: 'fit-content' }}>
+              <Save size={16} />
+              <span>{reelsSavedSuccess ? "✅ تم حفظ فيديوهات Reels بنجاح !" : "💾 حفظ تعديلات Instagram Reels"}</span>
             </button>
           </div>
         </form>

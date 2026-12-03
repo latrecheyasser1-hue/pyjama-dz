@@ -725,7 +725,8 @@ export default function App() {
       'announcement_bar',
       'banner_text',
       'banner_active',
-      'shipping_rates'
+      'shipping_rates',
+      'instagram_reels'
     ];
 
     let settingsQuery = supabase.from('settings').select('key,value');

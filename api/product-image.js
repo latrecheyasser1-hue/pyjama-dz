@@ -91,6 +91,56 @@ async function uploadBufferToR2(buffer, filename, contentType = 'image/webp') {
   return `${R2_PUBLIC_URL}/${filename}`;
 }
 
+async function deleteObjectFromR2(filename) {
+  if (!R2_ACCOUNT_ID || !R2_ACCESS_KEY_ID || !R2_SECRET_ACCESS_KEY) return;
+  const host = `${R2_ACCOUNT_ID}.r2.cloudflarestorage.com`;
+  const endpoint = `https://${host}/${R2_BUCKET}/${filename}`;
+  const now = new Date();
+  const amzDate = now.toISOString().replace(/[:-]|\.\d{3}/g, '');
+  const dateStamp = amzDate.slice(0, 8);
+  const emptyHash = hash(Buffer.alloc(0));
+
+  const canonicalHeaders =
+    `host:${host}\n` +
+    `x-amz-content-sha256:${emptyHash}\n` +
+    `x-amz-date:${amzDate}\n`;
+  const signedHeaders = 'host;x-amz-content-sha256;x-amz-date';
+  const canonicalRequest = `DELETE\n/${R2_BUCKET}/${filename}\n\n${canonicalHeaders}\n${signedHeaders}\n${emptyHash}`;
+  const credentialScope = `${dateStamp}/auto/s3/aws4_request`;
+  const stringToSign = `AWS4-HMAC-SHA256\n${amzDate}\n${credentialScope}\n${hash(canonicalRequest)}`;
+
+  const kSigning = hmac(hmac(hmac(hmac('AWS4' + R2_SECRET_ACCESS_KEY, dateStamp), 'auto'), 's3'), 'aws4_request');
+  const signature = crypto.createHmac('sha256', kSigning).update(stringToSign).digest('hex');
+
+  await fetch(endpoint, {
+    method: 'DELETE',
+    headers: {
+      'Host': host,
+      'x-amz-date': amzDate,
+      'x-amz-content-sha256': emptyHash,
+      'Authorization': `AWS4-HMAC-SHA256 Credential=${R2_ACCESS_KEY_ID}/${credentialScope}, SignedHeaders=${signedHeaders}, Signature=${signature}`
+    }
+  }).catch(() => {});
+}
+
+function detectAndValidateVideoFormat(buffer) {
+  if (!buffer || buffer.length < 12) return null;
+  // MP4 / MOV ISO BMFF: bytes 4..7 === 'ftyp' or 'moov' or 'mdat' or 'wide'
+  const boxType = buffer.slice(4, 8).toString('ascii');
+  if (boxType === 'ftyp' || boxType === 'moov' || boxType === 'mdat' || boxType === 'wide') {
+    const brand = buffer.slice(8, 12).toString('ascii').toLowerCase();
+    if (brand === 'qt  ') {
+      return { ext: 'mov', mime: 'video/quicktime' };
+    }
+    return { ext: 'mp4', mime: 'video/mp4' };
+  }
+  // WebM / Matroska: 1A 45 DF A3
+  if (buffer[0] === 0x1A && buffer[1] === 0x45 && buffer[2] === 0xDF && buffer[3] === 0xA3) {
+    return { ext: 'webm', mime: 'video/webm' };
+  }
+  return null;
+}
+
 
 // In-memory upload rate limiting: max 30 image uploads per minute per IP
 const uploadRateLimitMap = new Map();
@@ -208,6 +258,91 @@ export default async function handler(req, res) {
 
     try {
       const body = typeof req.body === 'string' ? JSON.parse(req.body) : (req.body || {});
+
+      // --- Chunked / Single-shot Reel Video Upload to Cloudflare R2 (supports up to 35MB safely under Vercel 4.5MB body cap) ---
+      if (body.action === 'upload-reel-video') {
+        const {
+          uploadId = '',
+          chunkIndex = 0,
+          totalChunks = 1,
+          chunkBase64 = '',
+          ext: requestedExt = 'mp4'
+        } = body;
+
+        const safeUploadId = String(uploadId || '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 48);
+        const idx = Number(chunkIndex) || 0;
+        const total = Math.max(1, Math.min(16, Number(totalChunks) || 1));
+
+        if (!safeUploadId || !chunkBase64 || idx < 0 || idx >= total) {
+          return res.status(400).json({ error: 'Invalid video upload parameters' });
+        }
+
+        const rawB64 = chunkBase64.includes(',') ? chunkBase64.split(',')[1] : chunkBase64;
+        const chunkBuf = Buffer.from(rawB64, 'base64');
+        if (chunkBuf.length < 8 || chunkBuf.length > 3.2 * 1024 * 1024) {
+          return res.status(400).json({ error: 'Invalid video chunk size' });
+        }
+
+        // Validate video magic bytes on first chunk
+        if (idx === 0) {
+          const detectedVid = detectAndValidateVideoFormat(chunkBuf);
+          if (!detectedVid) {
+            return res.status(400).json({ error: 'الملف المرفوع ليس فيديو صالح (يرجى رفع MP4 أو MOV أو WebM)' });
+          }
+        }
+
+        const safeExt = ['mp4', 'webm', 'mov'].includes(String(requestedExt).toLowerCase())
+          ? String(requestedExt).toLowerCase()
+          : 'mp4';
+        const finalMime = safeExt === 'webm' ? 'video/webm' : (safeExt === 'mov' ? 'video/quicktime' : 'video/mp4');
+
+        // Fast path: entire video fits in 1 chunk
+        if (total === 1) {
+          const detectedSingle = detectAndValidateVideoFormat(chunkBuf);
+          const finalKey = `reels/${safeUploadId}.${detectedSingle?.ext || safeExt}`;
+          const publicUrl = await uploadBufferToR2(chunkBuf, finalKey, detectedSingle?.mime || finalMime);
+          return res.status(200).json({ success: true, done: true, url: publicUrl, filename: finalKey });
+        }
+
+        // Multi-chunk path: store temporary part in R2, and assemble on last chunk
+        const partKey = `reels/_tmp/${safeUploadId}_part_${idx}`;
+        await uploadBufferToR2(chunkBuf, partKey, 'application/octet-stream');
+
+        if (idx < total - 1) {
+          return res.status(200).json({ success: true, done: false, chunkIndex: idx });
+        }
+
+        // Last chunk arrived: fetch all parts from R2 public URL, concatenate, upload final MP4, and delete temp parts
+        const partBuffers = [];
+        for (let p = 0; p < total; p++) {
+          if (p === idx) {
+            partBuffers.push(chunkBuf);
+          } else {
+            const pRes = await fetch(`${R2_PUBLIC_URL}/reels/_tmp/${safeUploadId}_part_${p}`);
+            if (!pRes.ok) {
+              throw new Error(`Missing video chunk ${p}`);
+            }
+            partBuffers.push(Buffer.from(await pRes.arrayBuffer()));
+          }
+        }
+
+        const fullVideoBuffer = Buffer.concat(partBuffers);
+        if (fullVideoBuffer.length > 40 * 1024 * 1024) {
+          return res.status(400).json({ error: 'حجم الفيديو يتجاوز الحد الأقصى المسموح (40MB)' });
+        }
+
+        const detectedFull = detectAndValidateVideoFormat(fullVideoBuffer);
+        const finalKey = `reels/${safeUploadId}.${detectedFull?.ext || safeExt}`;
+        const publicUrl = await uploadBufferToR2(fullVideoBuffer, finalKey, detectedFull?.mime || finalMime);
+
+        // Clean up temporary parts asynchronously
+        await Promise.all(
+          Array.from({ length: total }, (_, p) => deleteObjectFromR2(`reels/_tmp/${safeUploadId}_part_${p}`))
+        );
+
+        return res.status(200).json({ success: true, done: true, url: publicUrl, filename: finalKey });
+      }
+
       const { image, folder = 'products', filename: customName } = body;
 
       if (!image) {

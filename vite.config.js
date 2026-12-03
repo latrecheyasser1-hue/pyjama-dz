@@ -93,6 +93,8 @@ export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), '');
   return {
     server: {
+      host: true,
+      forwardConsole: false,
       proxy: {
         '/api': {
           target: 'https://www.pyjama-dz.net',
