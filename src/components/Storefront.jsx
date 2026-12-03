@@ -22,6 +22,7 @@ import { IMAGE_FILE_ACCEPT, isSupportedImageFile, prepareImageForUpload } from '
 import { buildCategoryPath, buildProductPath, parseStorefrontUrl } from '../utils/storeUrl';
 import { trackMetaAddToCart, trackMetaPurchase } from '../utils/metaPixel';
 import InstagramReelsStrip from './InstagramReelsStrip';
+import InfiniteCategoryCarousel from './InfiniteCategoryCarousel';
 const findCategoryMatch = (prodCategory, categoriesList) => {
   if (!prodCategory || !Array.isArray(categoriesList)) return null;
   const pCat = String(prodCategory).toLowerCase().trim();
@@ -3943,10 +3944,12 @@ export default function Storefront({ products, orders = [], settings, onPlaceOrd
       >
         {/* Top Header: Badges, Title & Arabic subtitle */}
         <div className="mazyoud-framed-cat-header">
-          <div className="mazyoud-framed-cat-meta-row">
-            <span className="mazyoud-framed-cat-tag">
-              {editorialMeta.tag}
-            </span>
+          <div className="mazyoud-framed-cat-meta-row" style={!isHot ? { justifyContent: 'center' } : undefined}>
+            {isHot && (
+              <span className="mazyoud-framed-cat-tag">
+                {editorialMeta.tag}
+              </span>
+            )}
             <span className="mazyoud-framed-cat-count">
               {matchingCount > 0 ? `${matchingCount} موديلات متوفرة` : (effectiveProducts.length === 0 ? 'جاري التحميل...' : 'تشكيلة فاخرة')}
             </span>
@@ -5056,7 +5059,7 @@ export default function Storefront({ products, orders = [], settings, onPlaceOrd
           </div>
         ) : (
         <>
-          {/* 3. VISUAL CATEGORY IMAGE SHOWCASE (WARM EDITORIAL & QUIET LUXURY VERTICAL STYLE) */}
+          {/* 3. VISUAL CATEGORY IMAGE SHOWCASE (INFINITE 360° CIRCULAR HORIZONTAL CAROUSEL) */}
           {(selectedCategory === 'all' && !searchQuery.trim()) && (
             <div className="luxury-editorial-categories-wrapper">
               <div className="luxury-editorial-header">
@@ -5064,169 +5067,32 @@ export default function Storefront({ products, orders = [], settings, onPlaceOrd
                 <h2 className="luxury-editorial-title">L'Art de la Nuit & de l'Élégance</h2>
                 <p className="luxury-editorial-sub">تشكيلات حصرية مصممة لراحتكِ وسحركِ الدائم في المنزل</p>
               </div>
-              {visibleCategoriesList.filter(cat => cat && cat.id !== 'all').length > 0 ? (
-                visibleCategoriesList
-                  .filter(cat => cat && cat.id !== 'all')
-                  .map((cat, idx, arr) => (
-                    <React.Fragment key={cat.id}>
-                      <CategoryShowcaseCard 
+              {(() => {
+                const carouselCats = visibleCategoriesList.filter(cat => cat && cat.id !== 'all').length > 0
+                  ? visibleCategoriesList.filter(cat => cat && cat.id !== 'all')
+                  : DEFAULT_CATEGORIES.filter(cat => cat && cat.id !== 'all');
+                return (
+                  <InfiniteCategoryCarousel
+                    categories={carouselCats}
+                    onSelectCategory={(catId) => {
+                      savedHomeScrollPosRef.current = window.scrollY || document.documentElement.scrollTop || 0;
+                      setSelectedCategory(catId);
+                      setCategoryOrigin('home');
+                      setActivePage('shop');
+                      setVisibleProductCount(12);
+                      window.scrollTo({ top: 0, behavior: 'smooth' });
+                    }}
+                    renderCard={(cat, idx, handleSelect) => (
+                      <CategoryShowcaseCard
                         cat={cat}
                         catProducts={effectiveProducts}
-                        onSelectCategory={(catId) => { 
-                          savedHomeScrollPosRef.current = window.scrollY || document.documentElement.scrollTop || 0;
-                          setSelectedCategory(catId); 
-                          setCategoryOrigin('home');
-                          setActivePage('shop'); 
-                          setVisibleProductCount(12); 
-                          window.scrollTo({ top: 0, behavior: 'smooth' }); 
-                        }}
+                        onSelectCategory={handleSelect}
                         idx={idx}
                       />
-                    {idx < arr.length - 1 && (
-                      <div className="autumn-cashmere-wave-divider" aria-hidden="true">
-                        <svg width="100%" height="44" viewBox="0 0 600 44" fill="none" xmlns="http://www.w3.org/2000/svg" className="cashmere-wave-svg">
-                          <defs>
-                            <linearGradient id={`cashmereRibbonGrad-${idx}`} x1="0%" y1="0%" x2="100%" y2="0%">
-                              <stop offset="0%" stopColor="#800020" stopOpacity="0" />
-                              <stop offset="15%" stopColor="#C89D7C" stopOpacity="0.3" />
-                              <stop offset="38%" stopColor="#D97706" stopOpacity="0.75" />
-                              <stop offset="50%" stopColor="#800020" stopOpacity="0.9" />
-                              <stop offset="62%" stopColor="#D97706" stopOpacity="0.75" />
-                              <stop offset="85%" stopColor="#C89D7C" stopOpacity="0.3" />
-                              <stop offset="100%" stopColor="#800020" stopOpacity="0" />
-                            </linearGradient>
-
-                            <linearGradient id={`cashmereThreadGrad-${idx}`} x1="0%" y1="0%" x2="100%" y2="0%">
-                              <stop offset="5%" stopColor="#B45309" stopOpacity="0" />
-                              <stop offset="25%" stopColor="#D99B6A" stopOpacity="0.4" />
-                              <stop offset="50%" stopColor="#9A1D3A" stopOpacity="0.5" />
-                              <stop offset="75%" stopColor="#D99B6A" stopOpacity="0.4" />
-                              <stop offset="95%" stopColor="#B45309" stopOpacity="0" />
-                            </linearGradient>
-
-                            <radialGradient id={`autumnLeafGrad-${idx}`} cx="45%" cy="35%" r="65%">
-                              <stop offset="0%" stopColor="#FBBF24" />
-                              <stop offset="30%" stopColor="#EA580C" />
-                              <stop offset="70%" stopColor="#BE123C" />
-                              <stop offset="100%" stopColor="#650019" />
-                            </radialGradient>
-
-                            <linearGradient id={`leafVeinGrad-${idx}`} x1="0" y1="20" x2="0" y2="-20" gradientUnits="userSpaceOnUse">
-                              <stop offset="0%" stopColor="#FEF08A" stopOpacity="0.9" />
-                              <stop offset="100%" stopColor="#FFFBEB" stopOpacity="0.75" />
-                            </linearGradient>
-
-                            <filter id={`leafGlow-${idx}`} x="-30%" y="-30%" width="160%" height="160%">
-                              <feDropShadow dx="0" dy="2.5" stdDeviation="3.5" floodColor="#4C0519" floodOpacity="0.35" />
-                            </filter>
-                          </defs>
-
-                          {/* Secondary Woven Thread */}
-                          <path 
-                            d="M 20 25 Q 120 14, 210 24 T 300 25 T 390 24 T 580 25" 
-                            stroke={`url(#cashmereThreadGrad-${idx})`} 
-                            strokeWidth="1.2" 
-                            strokeDasharray="4 3"
-                            fill="none" 
-                          />
-
-                          {/* Primary Cashmere Ribbon Wave */}
-                          <path 
-                            d="M 10 22 C 80 22, 140 13, 220 22 C 260 27, 280 28, 300 28 C 320 28, 340 27, 380 22 C 460 13, 520 22, 590 22" 
-                            stroke={`url(#cashmereRibbonGrad-${idx})`} 
-                            strokeWidth="2.2" 
-                            strokeLinecap="round"
-                            fill="none" 
-                          />
-
-                          {/* Subtle Micro Accents on Crests */}
-                          <circle cx="170" cy="17" r="1.5" fill="#F59E0B" opacity="0.65" />
-                          <circle cx="430" cy="17" r="1.5" fill="#F59E0B" opacity="0.65" />
-
-                          {/* Floating Botanical Autumn Maple Leaf Resting on Wave */}
-                          <g filter={`url(#leafGlow-${idx})`} transform="translate(300, 18) rotate(11)">
-                            {/* Natural Curved Stem */}
-                            <path d="M 0 16 C 1 20, 3 24, 5.5 28" stroke="#7C2D12" strokeWidth="1.8" strokeLinecap="round" fill="none" />
-                            <path d="M 0 16 C 1 20, 3 24, 5.5 28" stroke="#FDE68A" strokeWidth="0.75" strokeLinecap="round" fill="none" opacity="0.7" />
-
-                            {/* Organic Botanical Maple Leaf Blade */}
-                            <path 
-                              d="M 0 16
-                                 C -4 16, -8 13.5, -12 11
-                                 C -11 9, -9 7.5, -9 6
-                                 C -13 6.5, -17.5 4, -22 1
-                                 C -19.5 -0.5, -16 -1.5, -14 -3
-                                 C -16.5 -5, -17.5 -7, -18 -8.5
-                                 C -14 -7.5, -11.5 -7, -9.5 -8.5
-                                 C -10.5 -12, -10 -14, -9 -15.5
-                                 C -6.5 -13.5, -4.5 -13, -4 -13.5
-                                 C -2.5 -16.5, -1 -19.5, 0 -22
-                                 C 1 -19.5, 2.5 -16.5, 4 -13.5
-                                 C 4.5 -13, 6.5 -13.5, 9 -15.5
-                                 C 10 -14, 10.5 -12, 9.5 -8.5
-                                 C 11.5 -7, 14 -7.5, 18 -8.5
-                                 C 17.5 -7, 16.5 -5, 14 -3
-                                 C 16 -1.5, 19.5 -0.5, 22 1
-                                 C 17.5 4, 13 6.5, 9 6
-                                 C 9 7.5, 11 9, 12 11
-                                 C 8 13.5, 4 16, 0 16 Z"
-                              fill={`url(#autumnLeafGrad-${idx})`}
-                              stroke="#7C2D12"
-                              strokeWidth="0.85"
-                            />
-
-                            {/* Subtle 3D Leaf Highlight */}
-                            <path 
-                              d="M 0 -20 C 3 -13, 10 -6, 12 0 C 6 5, 2 11, 0 15 Z"
-                              fill="white"
-                              opacity="0.09"
-                            />
-
-                            {/* Delicate Organic Leaf Veins */}
-                            {/* Central spine */}
-                            <path d="M 0 16 Q 0.5 0, 0 -20" stroke={`url(#leafVeinGrad-${idx})`} strokeWidth="1.2" strokeLinecap="round" />
-                            
-                            {/* Left primary branch */}
-                            <path d="M 0 10 C -4 5, -11 2, -20 1" stroke={`url(#leafVeinGrad-${idx})`} strokeWidth="0.9" strokeLinecap="round" opacity="0.85" />
-                            <path d="M -9 4 C -12 0, -15 -4, -16.5 -7.5" stroke={`url(#leafVeinGrad-${idx})`} strokeWidth="0.65" strokeLinecap="round" opacity="0.75" />
-                            
-                            {/* Right primary branch */}
-                            <path d="M 0 10 C 4 5, 11 2, 20 1" stroke={`url(#leafVeinGrad-${idx})`} strokeWidth="0.9" strokeLinecap="round" opacity="0.85" />
-                            <path d="M 9 4 C 12 0, 15 -4, 16.5 -7.5" stroke={`url(#leafVeinGrad-${idx})`} strokeWidth="0.65" strokeLinecap="round" opacity="0.75" />
-                            
-                            {/* Upper lobe branches */}
-                            <path d="M 0 2 Q -4 -3, -7.5 -13.5" stroke={`url(#leafVeinGrad-${idx})`} strokeWidth="0.65" strokeLinecap="round" opacity="0.7" />
-                            <path d="M 0 2 Q 4 -3, 7.5 -13.5" stroke={`url(#leafVeinGrad-${idx})`} strokeWidth="0.65" strokeLinecap="round" opacity="0.7" />
-                            
-                            {/* Basal branches */}
-                            <path d="M 0 13 Q -5 12.5, -10 10.5" stroke={`url(#leafVeinGrad-${idx})`} strokeWidth="0.6" strokeLinecap="round" opacity="0.65" />
-                            <path d="M 0 13 Q 5 12.5, 10 10.5" stroke={`url(#leafVeinGrad-${idx})`} strokeWidth="0.6" strokeLinecap="round" opacity="0.65" />
-                          </g>
-                        </svg>
-                      </div>
                     )}
-                  </React.Fragment>
-                ))
-              ) : (
-                DEFAULT_CATEGORIES
-                  .filter(cat => cat && cat.id !== 'all')
-                  .map((cat, idx) => (
-                    <CategoryShowcaseCard 
-                      key={cat.id}
-                      cat={cat}
-                      catProducts={effectiveProducts}
-                      onSelectCategory={(catId) => { 
-                        savedHomeScrollPosRef.current = window.scrollY || document.documentElement.scrollTop || 0;
-                        setSelectedCategory(catId); 
-                        setCategoryOrigin('home');
-                        setActivePage('shop'); 
-                        setVisibleProductCount(12); 
-                        window.scrollTo({ top: 0, behavior: 'smooth' }); 
-                      }}
-                      idx={idx}
-                    />
-                  ))
-              )}
+                  />
+                );
+              })()}
             </div>
           )}
 
