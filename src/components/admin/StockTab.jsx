@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { Plus, Trash2, Edit2, Upload, Check, X, Layers, PlusCircle, MinusCircle, Printer, Image as ImageIcon, Barcode as BarcodeIcon, Pipette, Tag, Eye, EyeOff, ExternalLink } from 'lucide-react';
 import ConfirmModal from './ConfirmModal';
+import ColorPaletteModal from './ColorPaletteModal';
 import { showToast } from '../../utils/toast';
 import { formatPrice } from '../../utils/formatUtils';
 import { sanitizeParentSku } from '../../utils/codpilotSku';
@@ -581,10 +582,9 @@ export default function StockTab({ products, onAddProduct, onUpdateProduct, onDe
   };
 
   const openImageColorPicker = (index) => {
-    const targetImg = colorVariants[index]?.image || images[0] || '';
-    setPickerImageSrc(targetImg);
+    setPickerImageSrc('');
     setActiveColorPickerIndex(index);
-    setPickerHoveredColor(colorVariants[index]?.colorHex || '#E11D48');
+    setPickerHoveredColor(colorVariants[index]?.colorHex || '#800020');
   };
 
   useEffect(() => {
@@ -2166,116 +2166,16 @@ export default function StockTab({ products, onAddProduct, onUpdateProduct, onDe
         )}
       </div>
 
-      {/* Canvas Color Picker from Image Modal */}
+      {/* Gradient Color Palette Modal */}
       {activeColorPickerIndex !== null && (
-        <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.65)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 99999, padding: '16px' }}>
-          <div style={{ background: 'white', borderRadius: '16px', padding: '20px', maxWidth: '600px', width: '100%', maxHeight: '90vh', overflow: 'auto', display: 'flex', flexDirection: 'column', gap: '14px', boxShadow: '0 20px 40px rgba(0,0,0,0.3)' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid #E2E8F0', paddingBottom: '10px' }}>
-              <h3 style={{ fontSize: '1.05rem', fontWeight: 800, color: 'var(--burgundy)', margin: 0 }}>
-                🎨 اختر درجة اللون من صورة البيجامة (Pipette)
-              </h3>
-              <button type="button" onClick={() => setActiveColorPickerIndex(null)} style={{ background: 'none', border: 'none', cursor: 'pointer' }}>
-                <X size={20} color="#64748B" />
-              </button>
-            </div>
-
-            <p style={{ fontSize: '0.82rem', color: '#475569', margin: 0 }}>
-              💡 مرر الفأرة أو اصبعك فوق الصورة لاختيار درجة اللون بدقة، ثم اضغط على المكان المطلوب:
-            </p>
-
-            {/* Image selector inside picker if multiple images exist */}
-            {images.length > 0 && (
-              <div style={{ display: 'flex', gap: '8px', overflowX: 'auto', paddingBottom: '6px' }}>
-                {images.map((imgUrl, idx) => (
-                  <button
-                    type="button"
-                    key={idx}
-                    onClick={() => setPickerImageSrc(imgUrl)}
-                    style={{
-                      border: pickerImageSrc === imgUrl ? '3px solid var(--burgundy)' : '1px solid #CBD5E1',
-                      borderRadius: '8px',
-                      padding: 0,
-                      overflow: 'hidden',
-                      cursor: 'pointer',
-                      flexShrink: 0
-                    }}
-                  >
-                    <img src={imgUrl} alt={`img-${idx}`} style={{ width: '50px', height: '50px', objectFit: 'cover', display: 'block' }} />
-                  </button>
-                ))}
-              </div>
-            )}
-
-            {/* Live Hover Preview Loupe */}
-            <div style={{ display: 'flex', alignItems: 'center', gap: '12px', background: '#F8FAFC', padding: '10px 14px', borderRadius: '10px', border: '1px solid #E2E8F0' }}>
-              <div style={{ width: '44px', height: '44px', borderRadius: '50%', background: pickerHoveredColor, border: '3px solid white', boxShadow: '0 2px 8px rgba(0,0,0,0.2)', flexShrink: 0 }} />
-              <div>
-                <div style={{ fontSize: '0.75rem', fontWeight: 700, color: '#64748B' }}>اللون تحت المؤشر :</div>
-                <div style={{ fontSize: '1.1rem', fontWeight: 900, color: '#1E293B', fontFamily: 'monospace' }}>{pickerHoveredColor}</div>
-              </div>
-              <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <label style={{ fontSize: '0.75rem', fontWeight: 700, color: '#475569' }}>أو اختر يدوياً:</label>
-                <input
-                  type="color"
-                  value={pickerHoveredColor}
-                  onChange={(e) => setPickerHoveredColor(e.target.value)}
-                  style={{ width: '40px', height: '36px', border: 'none', borderRadius: '6px', cursor: 'pointer' }}
-                />
-              </div>
-            </div>
-
-            {/* Canvas Area */}
-            <div style={{ position: 'relative', display: 'flex', justifyContent: 'center', alignItems: 'center', background: '#1E293B', padding: '12px', borderRadius: '12px', overflow: 'auto', minHeight: '220px' }}>
-              {pickerImageSrc ? (
-                <>
-                  {isPickerLoading && (
-                    <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(30, 41, 59, 0.85)', color: '#F8FAFC', fontSize: '0.9rem', fontWeight: 700, zIndex: 2, borderRadius: '12px' }}>
-                      ⏳ جاري تجهيز الصورة لاختيار اللون...
-                    </div>
-                  )}
-                  <canvas
-                    ref={canvasRef}
-                    onClick={(e) => {
-                      const picked = sampleCanvasColorAtClientPoint(e.clientX, e.clientY) || pickerHoveredColor;
-                      handleColorHexChange(activeColorPickerIndex, picked);
-                      setActiveColorPickerIndex(null);
-                    }}
-                    onMouseMove={(e) => {
-                      sampleCanvasColorAtClientPoint(e.clientX, e.clientY);
-                    }}
-                    onTouchStart={(e) => {
-                      const touch = e.touches?.[0];
-                      if (touch) sampleCanvasColorAtClientPoint(touch.clientX, touch.clientY);
-                    }}
-                    onTouchMove={(e) => {
-                      const touch = e.touches?.[0];
-                      if (touch) sampleCanvasColorAtClientPoint(touch.clientX, touch.clientY);
-                    }}
-                    style={{ cursor: 'crosshair', maxWidth: '100%', height: 'auto', borderRadius: '8px', boxShadow: '0 4px 12px rgba(0,0,0,0.3)', touchAction: 'none' }}
-                  />
-                </>
-              ) : (
-                <div style={{ color: 'white', textAlign: 'center', padding: '30px', fontSize: '0.9rem' }}>
-                  ❌ لا توجد صورة محملة للمنتج بعد. يرجى رفع صور للمنتج أولاً.
-                </div>
-              )}
-            </div>
-
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>
-              <button
-                type="button"
-                onClick={() => {
-                  handleColorHexChange(activeColorPickerIndex, pickerHoveredColor);
-                  setActiveColorPickerIndex(null);
-                }}
-                className="btn btn-primary"
-                style={{ padding: '8px 18px', fontSize: '0.9rem' }}
-              >
-                ✅ اعتماد هذا اللون ({pickerHoveredColor})
-              </button>
-            </div>
-          </div>
-        </div>
+        <ColorPaletteModal
+          initialColor={colorVariants[activeColorPickerIndex]?.colorHex || pickerHoveredColor || '#800020'}
+          onSelect={(pickedHex) => {
+            handleColorHexChange(activeColorPickerIndex, pickedHex);
+            setActiveColorPickerIndex(null);
+          }}
+          onClose={() => setActiveColorPickerIndex(null)}
+        />
       )}
 
       {/* Quick View Product Details Modal */}
