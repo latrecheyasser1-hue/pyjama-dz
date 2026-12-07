@@ -6,6 +6,50 @@ export const GOOGLE_TAG_CONTAINER_ID = 'GTM-M5HL3JPC';
 
 const BACKOFFICE_PATH_PREFIXES = ['/admin', '/pos', '/cashier', '/emballage', '/embalage', '/ali'];
 const trackedPurchaseOrderIds = new Set();
+const lastAddToCartByKey = new Map();
+const PURCHASE_FP_COOLDOWN_MS = 60 * 1000;
+const ADD_TO_CART_DEBOUNCE_MS = 1500;
+
+function hasSessionTrackedOrder(dedupKey) {
+  if (!dedupKey || typeof sessionStorage === 'undefined') return false;
+  try {
+    const raw = sessionStorage.getItem('pyjama_tracked_purchase_ids');
+    const arr = raw ? JSON.parse(raw) : [];
+    return Array.isArray(arr) && arr.includes(dedupKey);
+  } catch {
+    return false;
+  }
+}
+
+function markSessionTrackedOrder(dedupKey) {
+  if (!dedupKey || typeof sessionStorage === 'undefined') return;
+  try {
+    const raw = sessionStorage.getItem('pyjama_tracked_purchase_ids');
+    const arr = raw ? JSON.parse(raw) : [];
+    const next = Array.isArray(arr) ? [...arr.filter(id => id !== dedupKey), dedupKey].slice(-30) : [dedupKey];
+    sessionStorage.setItem('pyjama_tracked_purchase_ids', JSON.stringify(next));
+  } catch {}
+}
+
+function isDuplicatePurchaseFingerprint(fp) {
+  if (!fp || typeof sessionStorage === 'undefined') return false;
+  try {
+    const raw = sessionStorage.getItem('pyjama_last_purchase_fp');
+    if (!raw) return false;
+    const parsed = JSON.parse(raw);
+    if (parsed && parsed.fp === fp && (Date.now() - Number(parsed.at || 0)) < PURCHASE_FP_COOLDOWN_MS) {
+      return true;
+    }
+  } catch {}
+  return false;
+}
+
+function markPurchaseFingerprint(fp) {
+  if (!fp || typeof sessionStorage === 'undefined') return;
+  try {
+    sessionStorage.setItem('pyjama_last_purchase_fp', JSON.stringify({ fp, at: Date.now() }));
+  } catch {}
+}
 
 function isBackofficeContext(pathname = '') {
   if (typeof window === 'undefined') return true;
@@ -87,6 +131,11 @@ export function trackMetaAddToCart({ product, quantity = 1, unitPrice = 0, varia
     const unitUsd = convertDzdToUsd(unitDzd);
     const totalUsd = convertDzdToUsd(unitDzd * safeQty);
     const contentId = String(product.sku || product.barcode || product.id || product.title || 'item');
+    const nowTs = Date.now();
+    const atcKey = `${contentId}|${variantColor}|${size}`;
+    const prevAtcAt = lastAddToCartByKey.get(atcKey) || 0;
+    if (nowTs - prevAtcAt < ADD_TO_CART_DEBOUNCE_MS) return;
+    lastAddToCartByKey.set(atcKey, nowTs);
     const variantSuffix = [variantColor, size].filter(v => v && v !== 'Standard' && v !== 'Couleur Standard').join(' / ');
     const contentName = variantSuffix ? `${product.title || 'Produit'} (${variantSuffix})` : (product.title || 'Produit');
     const categoryName = String(product.category || 'pyjama');
@@ -141,8 +190,7 @@ export function trackMetaPurchase({ orderId, items = [], value = 0 } = {}) {
     if (isBackofficeContext()) return;
 
     const dedupKey = orderId ? String(orderId) : null;
-    if (dedupKey && trackedPurchaseOrderIds.has(dedupKey)) return;
-    if (dedupKey) trackedPurchaseOrderIds.add(dedupKey);
+    if (dedupKey && (trackedPurchaseOrderIds.has(dedupKey) || hasSessionTrackedOrder(dedupKey))) return;
 
     const validItems = Array.isArray(items) ? items : [];
     const contents = validItems.map((it, idx) => {
@@ -160,6 +208,14 @@ export function trackMetaPurchase({ orderId, items = [], value = 0 } = {}) {
     );
     const totalDzd = Math.max(0, Number(value) || computedDzdSum || 0);
     const finalUsdValue = convertDzdToUsd(totalDzd);
+    const purchaseFp = `${contentIds.slice().sort().join(',')}|${totalQty}|${finalUsdValue}`;
+    if (isDuplicatePurchaseFingerprint(purchaseFp)) return;
+
+    if (dedupKey) {
+      trackedPurchaseOrderIds.add(dedupKey);
+      markSessionTrackedOrder(dedupKey);
+    }
+    markPurchaseFingerprint(purchaseFp);
     const contentName = validItems.map(it => it.product || it.title || '').filter(Boolean).join(' + ') || 'Commande Pyjama DZ';
 
     const fbq = getFbq();

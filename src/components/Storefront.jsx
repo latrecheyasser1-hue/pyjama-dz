@@ -3729,7 +3729,11 @@ export default function Storefront({ products, orders = [], settings, onPlaceOrd
     };
   }, []);
 
+  const isOrderSubmittingRef = useRef(false);
+  const [isSubmittingCartOrder, setIsSubmittingCartOrder] = useState(false);
+
   const submitOrderWithItems = async ({ orderItems, subtotal, deliveryFee, clearCartAfter = false }) => {
+    if (isOrderSubmittingRef.current) return null;
     if (!clientName.trim()) {
       showToast("⚠️ يرجى كتابة الإسم واللقب الكامل", 'warning');
       return null;
@@ -3765,78 +3769,84 @@ export default function Storefront({ products, orders = [], settings, onPlaceOrd
       return null;
     }
 
+    isOrderSubmittingRef.current = true;
     try {
-      localStorage.setItem('customer_name', clientName.trim());
-      localStorage.setItem('customer_phone', cleanPhone);
-      localStorage.setItem('customer_wilaya', wilaya);
-      localStorage.setItem('customer_commune', effectiveCommune);
-    } catch (err) {}
+      try {
+        localStorage.setItem('customer_name', clientName.trim());
+        localStorage.setItem('customer_phone', cleanPhone);
+        localStorage.setItem('customer_wilaya', wilaya);
+        localStorage.setItem('customer_commune', effectiveCommune);
+      } catch (err) {}
 
-    const productTitles = orderItems.map(i => `${i.product} (x${i.qty})`).join(' + ');
+      const productTitles = orderItems.map(i => `${i.product} (x${i.qty})`).join(' + ');
 
-    const finalDeliveryMode = isBureauDelivery
-      ? `Livraison Bureau (${selectedOffice || 'المكتب الرئيسي'})`
-      : deliveryMode;
+      const finalDeliveryMode = isBureauDelivery
+        ? `Livraison Bureau (${selectedOffice || 'المكتب الرئيسي'})`
+        : deliveryMode;
 
-    const finalCommune = isBureauDelivery && selectedOffice
-      ? `${effectiveCommune} [${selectedOffice}]`
-      : effectiveCommune;
+      const finalCommune = isBureauDelivery && selectedOffice
+        ? `${effectiveCommune} [${selectedOffice}]`
+        : effectiveCommune;
 
-    const isZRChosen = deliveryCompany === 'zrexpress' || (selectedOffice && String(selectedOffice).includes('Hub'));
-    const finalDeliveryCompany = isZRChosen ? 'zrexpress' : (deliveryCompany || 'yalidine');
+      const isZRChosen = deliveryCompany === 'zrexpress' || (selectedOffice && String(selectedOffice).includes('Hub'));
+      const finalDeliveryCompany = isZRChosen ? 'zrexpress' : (deliveryCompany || 'yalidine');
 
-    if (abandonedDebounceRef.current) {
-      clearTimeout(abandonedDebounceRef.current);
-      abandonedDebounceRef.current = null;
+      if (abandonedDebounceRef.current) {
+        clearTimeout(abandonedDebounceRef.current);
+        abandonedDebounceRef.current = null;
+      }
+      const draftIdToClean = abandonedDraftIdRef.current;
+
+      const newOrder = {
+        id: `CMD-${Math.floor(1000 + Math.random() * 9000)}`,
+        clientName: clientName.trim(),
+        phone: cleanPhone,
+        wilaya,
+        commune: finalCommune,
+        deliveryMode: finalDeliveryMode,
+        deliveryCompany: finalDeliveryCompany,
+        product: productTitles,
+        items: orderItems,
+        price: subtotal,
+        deliveryFee,
+        totalPrice: subtotal + deliveryFee,
+        status: "nouvelle",
+        archived: false,
+        _abandonedDraftId: draftIdToClean
+      };
+
+      const result = await onPlaceOrder(newOrder);
+      if (result === null) {
+        showToast("❌ تعذر تسجيل الطلبية حالياً، يرجى المحاولة مرة أخرى.", 'error');
+        return null;
+      }
+
+      trackMetaPurchase({
+        orderId: result?.id || newOrder.id,
+        items: orderItems,
+        value: subtotal
+      });
+
+      justSubmittedOrderRef.current = true;
+      hasInteractedWithFormRef.current = false;
+      abandonedDraftIdRef.current = null;
+      lastSavedDraftSigRef.current = '';
+      codPilotSentForDraftRef.current = false;
+
+      if (clearCartAfter) {
+        setOrderSuccess(true);
+        setCartItems([]);
+      }
+
+      return result ? { ...newOrder, ...result, totalPrice: subtotal + deliveryFee } : newOrder;
+    } finally {
+      isOrderSubmittingRef.current = false;
     }
-    const draftIdToClean = abandonedDraftIdRef.current;
-
-    const newOrder = {
-      id: `CMD-${Math.floor(1000 + Math.random() * 9000)}`,
-      clientName: clientName.trim(),
-      phone: cleanPhone,
-      wilaya,
-      commune: finalCommune,
-      deliveryMode: finalDeliveryMode,
-      deliveryCompany: finalDeliveryCompany,
-      product: productTitles,
-      items: orderItems,
-      price: subtotal,
-      deliveryFee,
-      totalPrice: subtotal + deliveryFee,
-      status: "nouvelle",
-      archived: false,
-      _abandonedDraftId: draftIdToClean
-    };
-
-    const result = await onPlaceOrder(newOrder);
-    if (result === null) {
-      showToast("❌ تعذر تسجيل الطلبية حالياً، يرجى المحاولة مرة أخرى.", 'error');
-      return null;
-    }
-
-    trackMetaPurchase({
-      orderId: result?.id || newOrder.id,
-      items: orderItems,
-      value: subtotal
-    });
-
-    justSubmittedOrderRef.current = true;
-    hasInteractedWithFormRef.current = false;
-    abandonedDraftIdRef.current = null;
-    lastSavedDraftSigRef.current = '';
-    codPilotSentForDraftRef.current = false;
-
-    if (clearCartAfter) {
-      setOrderSuccess(true);
-      setCartItems([]);
-    }
-
-    return result ? { ...newOrder, ...result, totalPrice: subtotal + deliveryFee } : newOrder;
   };
 
   const handleSubmitOrder = async (e) => {
     e.preventDefault();
+    if (isSubmittingCartOrder || isOrderSubmittingRef.current) return;
     const activeCartItems = cartItems.filter(item => item.qty > 0);
     if (activeCartItems.length === 0) {
       showToast("⚠️ السلة لا تحتوي على منتجات بكمية أكبر من 0! يرجى إدخال كمية للمنتجات المطلوبة.", 'warning');
@@ -3854,12 +3864,17 @@ export default function Storefront({ products, orders = [], settings, onPlaceOrd
       barcode: item.barcode || item.sku || item._productRef?.barcode || ''
     }));
 
-    await submitOrderWithItems({
-      orderItems,
-      subtotal: cartTotal,
-      deliveryFee: calculatedDeliveryFee,
-      clearCartAfter: true
-    });
+    setIsSubmittingCartOrder(true);
+    try {
+      await submitOrderWithItems({
+        orderItems,
+        subtotal: cartTotal,
+        deliveryFee: calculatedDeliveryFee,
+        clearCartAfter: true
+      });
+    } finally {
+      setIsSubmittingCartOrder(false);
+    }
   };
 
   // Warm Editorial & Quiet Luxury Category Card (1 Category Per Row)
@@ -5763,10 +5778,11 @@ export default function Storefront({ products, orders = [], settings, onPlaceOrd
                         </button>
                         <button 
                           type="submit" form="checkout-form"
+                          disabled={isSubmittingCartOrder}
                           className="btn btn-primary" 
-                          style={{ flex: 1, padding: '16px', fontSize: '1.1rem', justifyContent: 'center' }}
+                          style={{ flex: 1, padding: '16px', fontSize: '1.1rem', justifyContent: 'center', opacity: isSubmittingCartOrder ? 0.7 : 1, cursor: isSubmittingCartOrder ? 'wait' : 'pointer' }}
                         >
-                          <CheckCircle2 size={20} /> التأكيد (Confirmer)
+                          <CheckCircle2 size={20} /> {isSubmittingCartOrder ? '⏳ جاري التسجيل...' : 'التأكيد (Confirmer)'}
                         </button>
                       </div>
                     );
