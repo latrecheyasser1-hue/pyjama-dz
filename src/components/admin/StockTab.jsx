@@ -31,6 +31,7 @@ export const isProductHiddenFromStore = (product) => {
 };
 
 const ALL_SIZES = ["Standard", "S", "M", "L", "XL", "2XL", "3XL", "4XL"];
+const NUMERIC_CLOTHING_SIZES = ["34", "36", "38", "40", "42", "44", "46", "48"];
 
 const getParsedColorVariants = (prod) => {
   if (!prod) return [];
@@ -431,11 +432,16 @@ export default function StockTab({ products, onAddProduct, onUpdateProduct, onDe
       const sizeKeys = Object.keys(firstVariantSizes);
       const hasNumbers = sizeKeys.some(k => !isNaN(k) && Number(k) > 20);
       if (hasNumbers) {
-        setSizeSystem('shoes');
-        const nums = sizeKeys.filter(k => !isNaN(k)).map(Number);
-        if (nums.length > 0) {
-          setMinPointure(Math.min(...nums));
-          setMaxPointure(Math.max(...nums));
+        const nums = sizeKeys.filter(k => !isNaN(k) && String(k).trim() !== '').map(Number);
+        const allEvenEu = nums.length > 0 && nums.every(n => n >= 34 && n <= 48 && n % 2 === 0);
+        if (allEvenEu) {
+          setSizeSystem('eu_numeric');
+        } else {
+          setSizeSystem('shoes');
+          if (nums.length > 0) {
+            setMinPointure(Math.min(...nums));
+            setMaxPointure(Math.max(...nums));
+          }
         }
       } else {
         setSizeSystem('standard');
@@ -695,6 +701,8 @@ export default function StockTab({ products, onAddProduct, onUpdateProduct, onDe
       for (let p = finalMin; p <= finalMax; p++) {
         sizesList.push(String(p));
       }
+    } else if (sizeSystem === 'eu_numeric') {
+      sizesList = NUMERIC_CLOTHING_SIZES;
     } else {
       sizesList = ALL_SIZES;
     }
@@ -1374,6 +1382,8 @@ export default function StockTab({ products, onAddProduct, onUpdateProduct, onDe
                           setSizeSystem(val);
                           if (val === 'clothes') {
                             setColorVariants(prev => prev.map(cv => ({ ...cv, selectedSizes: { "M": 5, "L": 5 } })));
+                          } else if (val === 'eu_numeric') {
+                            setColorVariants(prev => prev.map(cv => ({ ...cv, selectedSizes: { "36": 5, "38": 5, "40": 5 } })));
                           } else {
                             setColorVariants(prev => prev.map(cv => ({ ...cv, selectedSizes: {} })));
                           }
@@ -1381,7 +1391,8 @@ export default function StockTab({ products, onAddProduct, onUpdateProduct, onDe
                         style={{ padding: '8px 12px', borderRadius: '8px', border: '1px solid #CBD5E1', background: '#FFF', fontWeight: 700 }}
                       >
                         <option value="clothes">👚 ملابس (S, M, L...)</option>
-                        <option value="shoes">👟 مقاسات بالأرقام (Pointures / Chaussures)</option>
+                        <option value="eu_numeric">👗 ملابس بالأرقام (34, 36, 38 ... 48)</option>
+                        <option value="shoes">👟 أحذية (Pointures / Chaussures)</option>
                       </select>
                     </div>
 
@@ -1570,7 +1581,9 @@ export default function StockTab({ products, onAddProduct, onUpdateProduct, onDe
                               }
                               return arr;
                             })()
-                            : ALL_SIZES
+                            : sizeSystem === 'eu_numeric'
+                              ? NUMERIC_CLOTHING_SIZES
+                              : ALL_SIZES
                           ).map(size => {
                             const isChecked = variant.selectedSizes[size] !== undefined;
                             return (
