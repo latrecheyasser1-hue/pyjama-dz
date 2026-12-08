@@ -301,6 +301,10 @@ export default function App() {
 
     const handleStorageSync = (e) => {
       if (e.key === 'pyjama_products_cache' && e.newValue) {
+        // Admin/Backoffice tabs already receive full fields (including purchasePrice & supplier)
+        // via Supabase Realtime & direct select('*'). Never let a public storefront tab's
+        // sanitized cache overwrite Admin's purchasePrice/supplier with undefined!
+        if (checkIsAdminPath()) return;
         try {
           const parsed = JSON.parse(e.newValue);
           if (Array.isArray(parsed) && parsed.length > 0) {

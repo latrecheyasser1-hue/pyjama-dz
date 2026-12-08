@@ -263,48 +263,79 @@ const getProductTotalStock = (product) => {
   return Number(product.stock || 0);
 };
 
-function ProductCardItem({ product, onSelect, onCategorySelect, categoriesList, wishlist = [], onToggleWishlist, isHotSale = false }) {
-  const isWishlisted = Array.isArray(wishlist) && wishlist.some(item => String(item.id) === String(product?.id));
+function getProductPrimaryImages(product) {
+  let variants = product?.colorVariants;
+  if (typeof variants === 'string') {
+    try { variants = JSON.parse(variants); } catch { variants = []; }
+  }
+  const safeVariants = Array.isArray(variants) ? variants : [];
 
-  const allProductImages = useMemo(() => {
-    let imgs = [];
-    if (Array.isArray(product?.images)) {
-      imgs = [...product.images];
-    } else if (typeof product?.images === 'string') {
-      try {
-        const parsed = JSON.parse(product.images);
-        if (Array.isArray(parsed)) imgs = parsed;
-      } catch (e) {
-        if (product.images.trim()) imgs = [product.images.trim()];
-      }
+  const primaryList = [];
+  const primarySet = new Set();
+  const secondaryOnlySet = new Set();
+
+  // 1. Collect every color's PRIMARY image
+  safeVariants.forEach(cv => {
+    const primary = typeof cv?.image === 'string' ? cv.image.trim() : '';
+    if (primary && !primarySet.has(primary)) {
+      primarySet.add(primary);
+      primaryList.push(primary);
     }
-    
-    // Include primary product.image if valid and not already in array
-    if (product?.image && typeof product.image === 'string' && product.image.trim()) {
-      const trimmedMain = product.image.trim();
-      if (!imgs.includes(trimmedMain)) {
-        imgs.unshift(trimmedMain);
-      }
-    }
-    
-    // Include color variants images if available
-    let variants = product?.colorVariants;
-    if (typeof variants === 'string') {
-      try { variants = JSON.parse(variants); } catch (e) { variants = []; }
-    }
-    if (Array.isArray(variants)) {
-      variants.forEach(cv => {
-        if (cv && typeof cv.image === 'string' && cv.image.trim() && !imgs.includes(cv.image.trim())) {
-          imgs.push(cv.image.trim());
+  });
+
+  // 2. Collect every color's SECONDARY images (excluding any image that is a primary of another color)
+  safeVariants.forEach(cv => {
+    const primary = typeof cv?.image === 'string' ? cv.image.trim() : '';
+    if (Array.isArray(cv?.images)) {
+      cv.images.forEach(img => {
+        const clean = typeof img === 'string' ? img.trim() : '';
+        if (clean && clean !== primary && !primarySet.has(clean)) {
+          secondaryOnlySet.add(clean);
         }
       });
     }
+  });
 
-    // Clean up empty strings and deduplicate
-    imgs = Array.from(new Set(imgs.filter(url => url && typeof url === 'string' && url.trim().length > 0)));
+  // 3. Parse general product.images
+  let generalImgs = [];
+  if (Array.isArray(product?.images)) {
+    generalImgs = [...product.images];
+  } else if (typeof product?.images === 'string') {
+    try {
+      const parsed = JSON.parse(product.images);
+      if (Array.isArray(parsed)) generalImgs = parsed;
+    } catch {
+      if (product.images.trim()) generalImgs = [product.images.trim()];
+    }
+  }
 
-    return imgs.length > 0 ? imgs : [product?.image || ''];
-  }, [product?.images, product?.image, product?.colorVariants]);
+  const result = [...primaryList];
+  const seen = new Set(primaryList);
+
+  const pushGeneral = (u) => {
+    const clean = typeof u === 'string' ? u.trim() : '';
+    if (clean && !seen.has(clean) && !secondaryOnlySet.has(clean)) {
+      seen.add(clean);
+      result.push(clean);
+    }
+  };
+
+  if (product?.image) pushGeneral(product.image);
+  generalImgs.forEach(pushGeneral);
+
+  if (result.length > 0) return result;
+  const fallback = generalImgs.filter(u => typeof u === 'string' && u.trim().length > 0);
+  return fallback.length > 0 ? Array.from(new Set(fallback)) : [product?.image || ''];
+}
+
+function ProductCardItem({ product, onSelect, onCategorySelect, categoriesList, wishlist = [], onToggleWishlist, isHotSale = false }) {
+  const isWishlisted = Array.isArray(wishlist) && wishlist.some(item => String(item.id) === String(product?.id));
+
+  // Product card swipe shows ONLY primary photos (never clutters card preview with per-color secondary photos)
+  const allProductImages = useMemo(
+    () => getProductPrimaryImages(product),
+    [product?.images, product?.image, product?.colorVariants]
+  );
 
   const [currentImgIdx, setCurrentImgIdx] = useState(0);
   const sliderRef = useRef(null);
@@ -1176,24 +1207,46 @@ function ProductDetailPage({ product, products, categoriesList, onBack, onAddToC
     setShowWaitlistForm(false); // Reset waitlist form
   }, [selectedSize]);
 
-  // Sync main image when variant changes
-  useEffect(() => {
-    const imgList = Array.isArray(product?.images) && product.images.length > 0 ? product.images : [product?.image || ''];
-    if (activeVariant?.image) {
-      const matchedIdx = imgList.indexOf(activeVariant.image);
-      if (matchedIdx !== -1) {
-        setActiveImageIdx(matchedIdx);
-        return;
+  const activeVariantGallery = useMemo(() => {
+    if (!activeVariant) return [];
+    const seen = new Set();
+    const list = [];
+    const pushImg = (u) => {
+      const clean = typeof u === 'string' ? u.trim() : '';
+      if (clean && !seen.has(clean)) {
+        seen.add(clean);
+        list.push(clean);
       }
+    };
+    pushImg(activeVariant.image);
+    if (Array.isArray(activeVariant.images)) {
+      activeVariant.images.forEach(pushImg);
     }
-    if (selectedVariantIdx !== null && selectedVariantIdx < imgList.length) {
+    return list;
+  }, [activeVariant]);
+
+  const productPrimaryImages = useMemo(
+    () => getProductPrimaryImages(product),
+    [product?.images, product?.image, product?.colorVariants]
+  );
+
+  // - Before choosing a color: show ONLY primary photos of the product (1 big + remaining primaries below)
+  // - After choosing a color: show THAT color's primary photo big + its secondary photos below
+  const allImages = (selectedVariantIdx !== null && activeVariantGallery.length > 0)
+    ? activeVariantGallery
+    : productPrimaryImages;
+  const safeActiveImageIdx = activeImageIdx >= 0 && activeImageIdx < allImages.length ? activeImageIdx : 0;
+
+  // Reset main big image to index 0 (the color's primary photo) whenever the selected color changes
+  useEffect(() => {
+    if (selectedVariantIdx !== null && activeVariantGallery.length > 0) {
+      setActiveImageIdx(0);
+      return;
+    }
+    if (selectedVariantIdx !== null && selectedVariantIdx < productPrimaryImages.length) {
       setActiveImageIdx(selectedVariantIdx);
     }
-  }, [selectedVariantIdx, activeVariant]);
-
-  const allImages = Array.isArray(product?.images) && product.images.length > 0 
-    ? product.images 
-    : [product?.image || ''];
+  }, [selectedVariantIdx, activeVariantGallery, productPrimaryImages]);
 
   const validateVariantAndStock = () => {
     if (colorVariants.length > 0 && selectedVariantIdx === null) {
@@ -1304,7 +1357,7 @@ function ProductDetailPage({ product, products, categoriesList, onBack, onAddToC
         <div className="mazyoud-pdp-gallery">
           <div className="mazyoud-pdp-main-image-container">
             <img 
-              src={allImages[activeImageIdx] || product.image || ''} 
+              src={allImages[safeActiveImageIdx] || product.image || ''} 
               alt={product.title} 
               className="mazyoud-pdp-main-image" 
             />
@@ -1319,15 +1372,18 @@ function ProductDetailPage({ product, products, categoriesList, onBack, onAddToC
           </div>
           {allImages.length > 1 && (
             <div className="mazyoud-pdp-thumbnails">
-              {allImages.map((img, idx) => (
-                <div 
-                  key={idx} 
-                  className={`mazyoud-pdp-thumbnail-wrapper ${idx === activeImageIdx ? 'active' : ''}`}
-                  onClick={() => setActiveImageIdx(idx)}
-                >
-                  <img loading="lazy" decoding="async" src={img} alt={`${product.title} thumbnail ${idx}`} />
-                </div>
-              ))}
+              {allImages.map((img, idx) => {
+                if (idx === safeActiveImageIdx) return null;
+                return (
+                  <div
+                    key={`${idx}-${img.slice(-16)}`}
+                    className="mazyoud-pdp-thumbnail-wrapper"
+                    onClick={() => setActiveImageIdx(idx)}
+                  >
+                    <img loading="lazy" decoding="async" src={img} alt={`${product.title} thumbnail ${idx}`} />
+                  </div>
+                );
+              })}
             </div>
           )}
         </div>

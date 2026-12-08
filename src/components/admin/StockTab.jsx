@@ -33,6 +33,23 @@ export const isProductHiddenFromStore = (product) => {
 const ALL_SIZES = ["Standard", "S", "M", "L", "XL", "2XL", "3XL", "4XL"];
 const NUMERIC_CLOTHING_SIZES = ["34", "36", "38", "40", "42", "44", "46", "48"];
 
+const normalizeVariantImages = (primaryImg, extraImages) => {
+  const seen = new Set();
+  const list = [];
+  const add = (u) => {
+    const clean = typeof u === 'string' ? u.trim() : '';
+    if (clean && !seen.has(clean)) {
+      seen.add(clean);
+      list.push(clean);
+    }
+  };
+  add(primaryImg);
+  if (Array.isArray(extraImages)) {
+    extraImages.forEach(add);
+  }
+  return list;
+};
+
 const getParsedColorVariants = (prod) => {
   if (!prod) return [];
   let variants = prod.colorVariants;
@@ -193,9 +210,9 @@ export default function StockTab({ products, onAddProduct, onUpdateProduct, onDe
   const [linkedProductIds, setLinkedProductIds] = useState([]);
   const [crossSellSearch, setCrossSellSearch] = useState('');
 
-  // Matrix State: Array of { color: string, selectedSizes: { "M": 10, "L": 15 } }
+  // Matrix State: Array of { color: string, image: string, images: string[], selectedSizes: { "M": 10, "L": 15 } }
   const [colorVariants, setColorVariants] = useState([
-    { color: '', image: '', selectedSizes: {} }
+    { color: '', image: '', images: [], selectedSizes: {} }
   ]);
 
   useEffect(() => {
@@ -275,7 +292,7 @@ export default function StockTab({ products, onAddProduct, onUpdateProduct, onDe
           setMinQtyGros(12);
           setMinQtySuperGros(60);
           setSerieConfig({});
-          setColorVariants([{ color: '', image: '', selectedSizes: {} }]);
+          setColorVariants([{ color: '', image: '', images: [], selectedSizes: {} }]);
           setIsCustomCategory(false);
           setCustomCategoryInput('');
           setSizeSystem('standard');
@@ -352,7 +369,7 @@ export default function StockTab({ products, onAddProduct, onUpdateProduct, onDe
     setMinQtyGros(12);
     setMinQtySuperGros(60);
     setSerieConfig({});
-    setColorVariants([{ color: '', image: '', selectedSizes: {} }]);
+    setColorVariants([{ color: '', image: '', images: [], selectedSizes: {} }]);
     setIsCustomCategory(false);
     setCustomCategoryInput('');
     setSizeSystem('standard');
@@ -388,16 +405,20 @@ export default function StockTab({ products, onAddProduct, onUpdateProduct, onDe
       let fallbackSizesObj = {};
       const colorVariantsArr = getParsedColorVariants(p);
       if (colorVariantsArr.length > 0) {
-        setColorVariants(colorVariantsArr.map(cv => ({
-          color: cv.color || 'Standard',
-          colorHex: cv.colorHex || '#CBD5E1',
-          image: cv.image || '',
-          selectedSizes: { ...(cv.stock || {}) }
-        })));
+        setColorVariants(colorVariantsArr.map(cv => {
+          const mergedImgs = normalizeVariantImages(cv.image, cv.images);
+          return {
+            color: cv.color || 'Standard',
+            colorHex: cv.colorHex || '#CBD5E1',
+            image: mergedImgs[0] || '',
+            images: mergedImgs,
+            selectedSizes: { ...(cv.stock || {}) }
+          };
+        }));
       } else {
         // Fallback from basic sizes
         (p.sizes || ["Standard"]).forEach(s => { fallbackSizesObj[s] = 10; });
-        setColorVariants([{ color: 'Standard', colorHex: '#CBD5E1', image: '', selectedSizes: fallbackSizesObj }]);
+        setColorVariants([{ color: 'Standard', colorHex: '#CBD5E1', image: '', images: [], selectedSizes: fallbackSizesObj }]);
       }
 
       const descParts = (p.description || '').split('|||');
@@ -505,7 +526,7 @@ export default function StockTab({ products, onAddProduct, onUpdateProduct, onDe
 
   // Matrix handlers
   const handleAddColor = () => {
-    setColorVariants(prev => [...prev, { color: '', colorHex: '', image: '', selectedSizes: {} }]);
+    setColorVariants(prev => [...prev, { color: '', colorHex: '', image: '', images: [], selectedSizes: {} }]);
   };
 
   const handleRemoveColor = (index) => {
@@ -521,7 +542,47 @@ export default function StockTab({ products, onAddProduct, onUpdateProduct, onDe
   };
 
   const handleColorImageChange = (index, newImgUrl) => {
-    setColorVariants(prev => prev.map((item, i) => i === index ? { ...item, image: newImgUrl } : item));
+    setColorVariants(prev => prev.map((item, i) => {
+      if (i !== index) return item;
+      const existing = normalizeVariantImages(item.image, item.images);
+      if (!newImgUrl) {
+        const rest = existing.filter(u => u !== item.image);
+        return { ...item, image: '', images: rest };
+      }
+      const nextImages = normalizeVariantImages(newImgUrl, existing);
+      return { ...item, image: newImgUrl, images: nextImages };
+    }));
+  };
+
+  const replaceVariantImageUrl = (index, oldUrl, newUrl) => {
+    setColorVariants(prev => prev.map((item, i) => {
+      if (i !== index) return item;
+      const nextPrimary = item.image === oldUrl ? newUrl : item.image;
+      const nextImgs = normalizeVariantImages(
+        nextPrimary,
+        (Array.isArray(item.images) ? item.images : []).map(u => (u === oldUrl ? newUrl : u))
+      );
+      return { ...item, image: nextPrimary || nextImgs[0] || '', images: nextImgs };
+    }));
+  };
+
+  const handleSetVariantPrimaryImage = (index, imgUrl) => {
+    if (!imgUrl) return;
+    setColorVariants(prev => prev.map((item, i) => {
+      if (i !== index) return item;
+      const existing = normalizeVariantImages(item.image, item.images);
+      const nextImgs = normalizeVariantImages(imgUrl, existing);
+      return { ...item, image: imgUrl, images: nextImgs };
+    }));
+  };
+
+  const handleRemoveVariantImage = (index, imgUrl) => {
+    setColorVariants(prev => prev.map((item, i) => {
+      if (i !== index) return item;
+      const nextImgs = normalizeVariantImages(item.image, item.images).filter(u => u !== imgUrl);
+      const nextPrimary = item.image === imgUrl ? (nextImgs[0] || '') : (item.image || nextImgs[0] || '');
+      return { ...item, image: nextPrimary, images: nextImgs };
+    }));
   };
 
   const handleVariantImageUpload = async (index, e) => {
@@ -552,13 +613,64 @@ export default function StockTab({ products, onAddProduct, onUpdateProduct, onDe
         if (finalUrl && finalUrl !== compressedBase64) {
           localPreviewByUrlRef.current.set(finalUrl, compressedBase64);
           setImages(prev => prev.map(item => item === compressedBase64 ? finalUrl : item));
-          handleColorImageChange(index, finalUrl);
+          replaceVariantImageUrl(index, compressedBase64, finalUrl);
           setPickerImageSrc(prev => (prev === compressedBase64 ? finalUrl : prev));
         }
       }).catch(() => { });
     } catch (err) {
       console.error('Variant image upload failed:', err);
       showToast('❌ تعذرت قراءة هذه الصورة، يرجى المحاولة بصورة أخرى', 'error');
+    } finally {
+      if (input) input.value = '';
+    }
+  };
+
+  const handleVariantSecondaryImagesUpload = async (index, e) => {
+    const input = e.target;
+    const files = Array.from(input?.files || []);
+    if (files.length === 0) return;
+
+    try {
+      for (const file of files) {
+        if (!(await isSupportedImageFile(file))) {
+          showToast('⚠️ يرجى اختيار ملف صورة صالح (JPG, PNG, WebP, HEIC...)', 'warning');
+          continue;
+        }
+
+        const { dataUrl: compressedBase64, wasHeicConverted } = await prepareImageForUpload(file, {
+          maxSize: 1200,
+          preferredMime: 'image/webp',
+          quality: 0.85,
+          onHeicConverting: () => showToast('⏳ جاري تحويل صورة الآيفون (HEIC) تلقائياً...', 'info', 4000)
+        });
+
+        setImages(prev => prev.includes(compressedBase64) ? prev : [...prev, compressedBase64]);
+        setColorVariants(prev => prev.map((item, i) => {
+          if (i !== index) return item;
+          const existing = normalizeVariantImages(item.image, item.images);
+          const nextImgs = normalizeVariantImages(existing[0] || compressedBase64, [...existing, compressedBase64]);
+          return {
+            ...item,
+            image: item.image || nextImgs[0] || compressedBase64,
+            images: nextImgs
+          };
+        }));
+
+        if (wasHeicConverted) {
+          showToast('✅ تم تحويل صورة الآيفون (HEIC) وضغطها بنجاح!', 'success');
+        }
+
+        uploadImageToR2(compressedBase64, 'products').then(finalUrl => {
+          if (finalUrl && finalUrl !== compressedBase64) {
+            localPreviewByUrlRef.current.set(finalUrl, compressedBase64);
+            setImages(prev => prev.map(item => item === compressedBase64 ? finalUrl : item));
+            replaceVariantImageUrl(index, compressedBase64, finalUrl);
+          }
+        }).catch(() => { });
+      }
+    } catch (err) {
+      console.error('Secondary variant images upload failed:', err);
+      showToast('❌ تعذرت قراءة بعض الصور، يرجى المحاولة بصورة أخرى', 'error');
     } finally {
       if (input) input.value = '';
     }
@@ -889,16 +1001,18 @@ export default function StockTab({ products, onAddProduct, onUpdateProduct, onDe
           allAvailableSizesSet.add(sz);
         }
       });
+      const mergedImgs = normalizeVariantImages(cv.image, cv.images);
       return {
         color: cv.color.trim(),
         colorHex: cv.colorHex || "#CBD5E1",
-        image: cv.image || "",
+        image: mergedImgs[0] || "",
+        images: mergedImgs,
         stock: stockObj
       };
     });
 
     const rawCandidateImages = [
-      ...formattedVariants.map(cv => cv.image),
+      ...formattedVariants.flatMap(cv => normalizeVariantImages(cv.image, cv.images)),
       ...(images || [])
     ].filter(img => img && img.trim() !== "");
 
@@ -909,28 +1023,40 @@ export default function StockTab({ products, onAddProduct, onUpdateProduct, onDe
 
     setIsSubmitting(true);
     try {
-      // Guarantee zero inline Base64 enters Supabase: upload any pending data:image/* to Cloudflare R2 first
-      const hasPendingBase64 = rawCandidateImages.some(img => img.startsWith('data:image/'));
-      if (hasPendingBase64) {
+      // Guarantee zero inline Base64 enters Supabase: upload any pending data:image/* to Cloudflare R2 first (deduplicated)
+      const uniqueBase64 = Array.from(new Set(rawCandidateImages.filter(img => img.startsWith('data:image/'))));
+      if (uniqueBase64.length > 0) {
         showToast('⏳ جاري رفع صور المنتج إلى سحابة Cloudflare R2...', 'info', 3000);
       }
 
-      formattedVariants = await Promise.all(
-        formattedVariants.map(async (cv) => {
-          if (!cv.image || !cv.image.startsWith('data:image/')) return cv;
-          const hostedUrl = await uploadImageToR2(cv.image, 'products', { strict: true });
-          return { ...cv, image: hostedUrl };
+      const uploadedUrlMap = new Map();
+      await Promise.all(
+        uniqueBase64.map(async (b64) => {
+          const hostedUrl = await uploadImageToR2(b64, 'products', { strict: true });
+          uploadedUrlMap.set(b64, hostedUrl);
         })
       );
+      const resolveHostedUrl = (u) => (u && uploadedUrlMap.has(u) ? uploadedUrlMap.get(u) : u);
 
-      const resolvedGeneralImages = await Promise.all(
-        (images || [])
-          .filter(img => img && img.trim() !== "")
-          .map(img => (img.startsWith('data:image/') ? uploadImageToR2(img, 'products', { strict: true }) : Promise.resolve(img)))
-      );
+      formattedVariants = formattedVariants.map((cv) => {
+        const resolvedList = normalizeVariantImages(
+          resolveHostedUrl(cv.image),
+          (cv.images || []).map(resolveHostedUrl)
+        );
+        return {
+          ...cv,
+          image: resolvedList[0] || '',
+          images: resolvedList
+        };
+      });
 
-      const derivedImages = formattedVariants.map(cv => cv.image).filter(img => img && img.trim() !== "");
-      const finalImages = Array.from(new Set([...derivedImages, ...resolvedGeneralImages]));
+      const resolvedGeneralImages = (images || [])
+        .filter(img => img && img.trim() !== "")
+        .map(resolveHostedUrl);
+
+      const derivedPrimaryImages = formattedVariants.map(cv => cv.image).filter(img => img && img.trim() !== "");
+      const derivedSecondaryImages = formattedVariants.flatMap(cv => (cv.images || []).slice(1)).filter(img => img && img.trim() !== "");
+      const finalImages = Array.from(new Set([...derivedPrimaryImages, ...derivedSecondaryImages, ...resolvedGeneralImages]));
       setImages(finalImages);
 
       // Note: Description est facultative (Optionnelle) selon la demande de l'utilisateur
@@ -1431,19 +1557,26 @@ export default function StockTab({ products, onAddProduct, onUpdateProduct, onDe
                   </div>
 
                   {colorVariants.map((variant, cIndex) => {
-                    const variantImg = variant.image || images[0] || '';
+                    const variantImgs = normalizeVariantImages(variant.image, variant.images);
+                    const variantImg = variant.image || variantImgs[0] || '';
+                    const secondaryImgs = variantImgs.filter(u => u !== variantImg);
                     return (
                       <div key={cIndex} style={{ background: 'white', padding: '14px', borderRadius: '10px', marginBottom: '14px', border: '1px solid var(--border-light)' }}>
-                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '12px', alignItems: 'center', marginBottom: '12px', background: '#F8FAFC', padding: '10px', borderRadius: '8px', border: '1px solid #E2E8F0' }}>
+                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '12px', alignItems: 'center', marginBottom: '10px', background: '#F8FAFC', padding: '10px', borderRadius: '8px', border: '1px solid #E2E8F0' }}>
                           <span style={{ fontWeight: 800, color: 'var(--burgundy)' }}>#{cIndex + 1} اللون :</span>
 
-                          {/* Image Thumbnail & Selector for this variant */}
+                          {/* Primary Image Thumbnail & Selector for this variant */}
                           <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
                             {variantImg ? (
-                              <img src={variantImg} alt="variant" style={{ width: '44px', height: '44px', objectFit: 'cover', borderRadius: '8px', border: '2px solid var(--border-light)' }} />
+                              <div style={{ position: 'relative' }}>
+                                <img src={variantImg} alt="variant" style={{ width: '48px', height: '48px', objectFit: 'cover', borderRadius: '8px', border: '2px solid var(--burgundy)' }} />
+                                <span style={{ position: 'absolute', bottom: '-5px', left: '50%', transform: 'translateX(-50%)', background: 'var(--burgundy)', color: '#FFF', fontSize: '0.58rem', fontWeight: 800, padding: '1px 5px', borderRadius: '999px', whiteSpace: 'nowrap' }}>
+                                  أساسية
+                                </span>
+                              </div>
                             ) : (
-                              <div style={{ width: '44px', height: '44px', borderRadius: '8px', background: '#E2E8F0', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '0.65rem', color: '#64748B' }}>
-                                لا صورة
+                              <div style={{ width: '48px', height: '48px', borderRadius: '8px', background: '#E2E8F0', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '0.62rem', color: '#64748B', textAlign: 'center' }}>
+                                أساسية
                               </div>
                             )}
                             <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
@@ -1451,16 +1584,16 @@ export default function StockTab({ products, onAddProduct, onUpdateProduct, onDe
                                 <select
                                   value={variantImg}
                                   onChange={(e) => handleColorImageChange(cIndex, e.target.value)}
-                                  style={{ fontSize: '0.75rem', padding: '2px 4px', borderRadius: '4px', border: '1px solid #CBD5E1', maxWidth: '110px' }}
+                                  style={{ fontSize: '0.75rem', padding: '2px 4px', borderRadius: '4px', border: '1px solid #CBD5E1', maxWidth: '118px' }}
                                 >
-                                  <option value="">-- صورة اللون --</option>
+                                  <option value="">-- صورة أساسية --</option>
                                   {images.map((imgUrl, iIdx) => (
                                     <option key={iIdx} value={imgUrl}>صورة #{iIdx + 1}</option>
                                   ))}
                                 </select>
                               )}
-                              <label style={{ fontSize: '0.72rem', color: 'var(--burgundy)', fontWeight: 700, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '2px' }}>
-                                <Upload size={12} /> رفع صورة للون
+                              <label style={{ fontSize: '0.72rem', color: 'var(--burgundy)', fontWeight: 700, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '3px' }}>
+                                <Upload size={12} /> رفع صورة أساسية
                                 <input type="file" accept={IMAGE_FILE_ACCEPT} style={{ display: 'none' }} onChange={(e) => handleVariantImageUpload(cIndex, e)} />
                               </label>
                             </div>
@@ -1513,6 +1646,101 @@ export default function StockTab({ products, onAddProduct, onUpdateProduct, onDe
                               </button>
                             )}
                           </div>
+                        </div>
+
+                        {/* Secondary / Extra Photos Strip for this specific color */}
+                        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px', marginBottom: '12px', padding: '8px 10px', background: '#FDFBFA', borderRadius: '8px', border: '1px dashed #E2D9D0' }}>
+                          <span style={{ fontSize: '0.74rem', fontWeight: 800, color: '#64748B', marginLeft: '4px' }}>
+                            🖼️ صور فرعية لهذا اللون ({secondaryImgs.length}):
+                          </span>
+
+                          {secondaryImgs.map((sUrl, sIdx) => (
+                            <div key={`${sIdx}-${sUrl.slice(-16)}`} style={{ position: 'relative', width: '52px', height: '52px', flexShrink: 0 }}>
+                              <img
+                                src={sUrl}
+                                alt={`sub-${sIdx + 1}`}
+                                style={{ width: '52px', height: '52px', objectFit: 'cover', borderRadius: '8px', border: '1.5px solid #CBD5E1', display: 'block' }}
+                              />
+                              <button
+                                type="button"
+                                title="تعيين كصورة أساسية لهذا اللون"
+                                onClick={() => handleSetVariantPrimaryImage(cIndex, sUrl)}
+                                style={{
+                                  position: 'absolute',
+                                  bottom: '-5px',
+                                  left: '-5px',
+                                  width: '20px',
+                                  height: '20px',
+                                  borderRadius: '50%',
+                                  border: '1.5px solid #FFF',
+                                  background: '#D97706',
+                                  color: '#FFF',
+                                  fontSize: '0.65rem',
+                                  display: 'flex',
+                                  alignItems: 'center',
+                                  justifyContent: 'center',
+                                  cursor: 'pointer',
+                                  padding: 0,
+                                  boxShadow: '0 2px 4px rgba(0,0,0,0.2)'
+                                }}
+                              >
+                                ★
+                              </button>
+                              <button
+                                type="button"
+                                title="حذف هذه الصورة الفرعية"
+                                onClick={() => handleRemoveVariantImage(cIndex, sUrl)}
+                                style={{
+                                  position: 'absolute',
+                                  top: '-6px',
+                                  right: '-6px',
+                                  width: '19px',
+                                  height: '19px',
+                                  borderRadius: '50%',
+                                  border: '1.5px solid #FFF',
+                                  background: '#DC2626',
+                                  color: '#FFF',
+                                  fontSize: '0.7rem',
+                                  fontWeight: 900,
+                                  display: 'flex',
+                                  alignItems: 'center',
+                                  justifyContent: 'center',
+                                  cursor: 'pointer',
+                                  padding: 0,
+                                  boxShadow: '0 2px 4px rgba(0,0,0,0.2)'
+                                }}
+                              >
+                                ×
+                              </button>
+                            </div>
+                          ))}
+
+                          <label
+                            style={{
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '5px',
+                              padding: '6px 11px',
+                              borderRadius: '8px',
+                              border: '1.5px dashed var(--burgundy)',
+                              background: '#FFF5F7',
+                              color: 'var(--burgundy)',
+                              fontSize: '0.74rem',
+                              fontWeight: 800,
+                              cursor: 'pointer',
+                              transition: 'all 0.15s ease'
+                            }}
+                          >
+                            <Plus size={14} />
+                            <span>إضافة صور فرعية</span>
+                            <input
+                              type="file"
+                              multiple
+                              accept={IMAGE_FILE_ACCEPT}
+                              style={{ display: 'none' }}
+                              onChange={(e) => handleVariantSecondaryImagesUpload(cIndex, e)}
+                            />
+                          </label>
                         </div>
 
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px', marginBottom: '8px' }}>
@@ -1648,18 +1876,26 @@ export default function StockTab({ products, onAddProduct, onUpdateProduct, onDe
                   </div>
 
                   {colorVariants.map((variant, cIndex) => {
-                    const variantImg = variant.image || images[0] || '';
+                    const variantImgs = normalizeVariantImages(variant.image, variant.images);
+                    const variantImg = variant.image || variantImgs[0] || '';
+                    const secondaryImgs = variantImgs.filter(u => u !== variantImg);
                     return (
-                      <div key={cIndex} style={{ background: 'white', padding: '14px', borderRadius: '10px', marginBottom: '14px', border: '1px solid var(--border-light)', display: 'flex', flexWrap: 'wrap', gap: '12px', alignItems: 'center' }}>
+                      <div key={cIndex} style={{ background: 'white', padding: '14px', borderRadius: '10px', marginBottom: '14px', border: '1px solid var(--border-light)', display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '12px', alignItems: 'center' }}>
                         <span style={{ fontWeight: 800, color: 'var(--burgundy)' }}>#{cIndex + 1} اللون :</span>
 
-                        {/* Image Thumbnail & Selector */}
+                        {/* Primary Image Thumbnail & Selector */}
                         <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
                           {variantImg ? (
-                            <img src={variantImg} alt="variant" style={{ width: '44px', height: '44px', objectFit: 'cover', borderRadius: '8px', border: '2px solid var(--border-light)' }} />
+                            <div style={{ position: 'relative' }}>
+                              <img src={variantImg} alt="variant" style={{ width: '48px', height: '48px', objectFit: 'cover', borderRadius: '8px', border: '2px solid var(--burgundy)' }} />
+                              <span style={{ position: 'absolute', bottom: '-5px', left: '50%', transform: 'translateX(-50%)', background: 'var(--burgundy)', color: '#FFF', fontSize: '0.58rem', fontWeight: 800, padding: '1px 5px', borderRadius: '999px', whiteSpace: 'nowrap' }}>
+                                أساسية
+                              </span>
+                            </div>
                           ) : (
-                            <div style={{ width: '44px', height: '44px', borderRadius: '8px', background: '#E2E8F0', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '0.65rem', color: '#64748B' }}>
-                              لا صورة
+                            <div style={{ width: '48px', height: '48px', borderRadius: '8px', background: '#E2E8F0', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '0.62rem', color: '#64748B' }}>
+                              أساسية
                             </div>
                           )}
                           <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
@@ -1667,16 +1903,16 @@ export default function StockTab({ products, onAddProduct, onUpdateProduct, onDe
                               <select
                                 value={variantImg}
                                 onChange={(e) => handleColorImageChange(cIndex, e.target.value)}
-                                style={{ fontSize: '0.75rem', padding: '2px 4px', borderRadius: '4px', border: '1px solid #CBD5E1', maxWidth: '110px' }}
+                                style={{ fontSize: '0.75rem', padding: '2px 4px', borderRadius: '4px', border: '1px solid #CBD5E1', maxWidth: '118px' }}
                               >
-                                <option value="">-- صورة اللون --</option>
+                                <option value="">-- صورة أساسية --</option>
                                 {images.map((imgUrl, iIdx) => (
                                   <option key={iIdx} value={imgUrl}>صورة #{iIdx + 1}</option>
                                 ))}
                               </select>
                             )}
                             <label style={{ fontSize: '0.72rem', color: 'var(--burgundy)', fontWeight: 700, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '2px' }}>
-                              <Upload size={12} /> رفع صورة
+                              <Upload size={12} /> رفع صورة أساسية
                               <input type="file" accept={IMAGE_FILE_ACCEPT} style={{ display: 'none' }} onChange={(e) => handleVariantImageUpload(cIndex, e)} />
                             </label>
                           </div>
@@ -1713,6 +1949,40 @@ export default function StockTab({ products, onAddProduct, onUpdateProduct, onDe
                               <Trash2 size={18} />
                             </button>
                           )}
+                        </div>
+                        </div>
+
+                        {/* Secondary Photos Strip (Gros) */}
+                        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px', padding: '8px 10px', background: '#FDFBFA', borderRadius: '8px', border: '1px dashed #E2D9D0' }}>
+                          <span style={{ fontSize: '0.74rem', fontWeight: 800, color: '#64748B', marginLeft: '4px' }}>
+                            🖼️ صور فرعية لهذا اللون ({secondaryImgs.length}):
+                          </span>
+                          {secondaryImgs.map((sUrl, sIdx) => (
+                            <div key={`${sIdx}-${sUrl.slice(-16)}`} style={{ position: 'relative', width: '48px', height: '48px', flexShrink: 0 }}>
+                              <img src={sUrl} alt={`sub-${sIdx + 1}`} style={{ width: '48px', height: '48px', objectFit: 'cover', borderRadius: '8px', border: '1.5px solid #CBD5E1', display: 'block' }} />
+                              <button
+                                type="button"
+                                title="تعيين كصورة أساسية لهذا اللون"
+                                onClick={() => handleSetVariantPrimaryImage(cIndex, sUrl)}
+                                style={{ position: 'absolute', bottom: '-5px', left: '-5px', width: '19px', height: '19px', borderRadius: '50%', border: '1.5px solid #FFF', background: '#D97706', color: '#FFF', fontSize: '0.62rem', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', padding: 0 }}
+                              >
+                                ★
+                              </button>
+                              <button
+                                type="button"
+                                title="حذف هذه الصورة الفرعية"
+                                onClick={() => handleRemoveVariantImage(cIndex, sUrl)}
+                                style={{ position: 'absolute', top: '-6px', right: '-6px', width: '18px', height: '18px', borderRadius: '50%', border: '1.5px solid #FFF', background: '#DC2626', color: '#FFF', fontSize: '0.68rem', fontWeight: 900, display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', padding: 0 }}
+                              >
+                                ×
+                              </button>
+                            </div>
+                          ))}
+                          <label style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', padding: '5px 10px', borderRadius: '8px', border: '1.5px dashed var(--burgundy)', background: '#FFF5F7', color: 'var(--burgundy)', fontSize: '0.73rem', fontWeight: 800, cursor: 'pointer' }}>
+                            <Plus size={13} />
+                            <span>إضافة صور فرعية</span>
+                            <input type="file" multiple accept={IMAGE_FILE_ACCEPT} style={{ display: 'none' }} onChange={(e) => handleVariantSecondaryImagesUpload(cIndex, e)} />
+                          </label>
                         </div>
                       </div>
                     );
