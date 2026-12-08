@@ -1,4 +1,5 @@
 export const META_PIXEL_ID = '1003773158952572';
+export const TIKTOK_PIXEL_ID = 'DCBUA8BC77U4IHGGTJOG';
 export const META_PIXEL_CURRENCY = 'USD';
 export const DZD_TO_USD_RATE = 240;
 export const GA4_MEASUREMENT_ID = 'G-5NE585ZY50';
@@ -69,6 +70,11 @@ function getGtag() {
   return window.gtag;
 }
 
+function getTtq() {
+  if (typeof window === 'undefined' || !window.ttq || typeof window.ttq.track !== 'function') return null;
+  return window.ttq;
+}
+
 function normalizePathKey(pathname) {
   try {
     return decodeURIComponent(pathname || '/').toLowerCase().replace(/\/+$/, '') || '/';
@@ -103,6 +109,11 @@ export function trackMetaPageView(pathname) {
     const fbq = getFbq();
     if (fbq) {
       fbq('track', 'PageView');
+    }
+
+    const ttq = getTtq();
+    if (ttq && typeof ttq.page === 'function') {
+      ttq.page();
     }
 
     const gtag = getGtag();
@@ -157,6 +168,23 @@ export function trackMetaAddToCart({ product, quantity = 1, unitPrice = 0, varia
         value: totalUsd,
         currency: META_PIXEL_CURRENCY,
         num_items: safeQty
+      });
+    }
+
+    const ttq = getTtq();
+    if (ttq) {
+      ttq.track('AddToCart', {
+        contents: [
+          {
+            content_id: contentId,
+            content_type: 'product',
+            content_name: contentName,
+            quantity: safeQty,
+            price: unitUsd
+          }
+        ],
+        value: totalUsd,
+        currency: META_PIXEL_CURRENCY
       });
     }
 
@@ -234,6 +262,27 @@ export function trackMetaPurchase({ orderId, items = [], value = 0 } = {}) {
         fbq('track', 'Purchase', payload, { eventID: `purchase_${dedupKey}` });
       } else {
         fbq('track', 'Purchase', payload);
+      }
+    }
+
+    const ttq = getTtq();
+    if (ttq) {
+      const ttContents = validItems.map((it, idx) => ({
+        content_id: String(it.sku || it.barcode || it.productId || it.id || `item_${idx + 1}`),
+        content_type: 'product',
+        content_name: String(it.product || it.title || 'Produit'),
+        quantity: Math.max(1, Number(it.qty || it.quantity) || 1),
+        price: convertDzdToUsd(it.price)
+      }));
+      const ttPayload = {
+        contents: ttContents.length > 0 ? ttContents : [{ content_id: 'order', content_type: 'product', content_name: contentName, quantity: totalQty, price: finalUsdValue }],
+        value: finalUsdValue,
+        currency: META_PIXEL_CURRENCY
+      };
+      if (dedupKey) {
+        ttq.track('CompletePayment', ttPayload, { event_id: `purchase_${dedupKey}` });
+      } else {
+        ttq.track('CompletePayment', ttPayload);
       }
     }
 
