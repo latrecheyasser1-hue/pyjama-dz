@@ -783,9 +783,21 @@ export const YALIDINE_AGENCIES = {
   ]
 };
 
+const YALIDINE_PARENT_WILAYA_59_69 = {
+  '59': '03', '60': '05', '61': '07', '62': '12', '63': '13',
+  '64': '14', '65': '17', '66': '17', '67': '26', '68': '28', '69': '32'
+};
+
 export function getAgenciesForWilaya(wilayaInput) {
   if (!wilayaInput) return [];
   const codeMatch = String(wilayaInput).match(/^(\d{2})/);
   const code = codeMatch ? codeMatch[1] : '16';
-  return YALIDINE_AGENCIES[code] || [];
+  if (YALIDINE_AGENCIES[code] && YALIDINE_AGENCIES[code].length > 0) {
+    return YALIDINE_AGENCIES[code];
+  }
+  const parentCode = YALIDINE_PARENT_WILAYA_59_69[code];
+  if (parentCode && YALIDINE_AGENCIES[parentCode]) {
+    return YALIDINE_AGENCIES[parentCode];
+  }
+  return [];
 }

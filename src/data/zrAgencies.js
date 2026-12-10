@@ -1058,11 +1058,19 @@ export const ZR_AGENCIES = {
   ]
 };
 
+const ZR_PARENT_WILAYA_59_69 = {
+  '59': '03', '60': '05', '61': '07', '62': '12', '63': '13',
+  '64': '14', '65': '17', '66': '17', '67': '26', '68': '28', '69': '32'
+};
+
 export function getZRAgenciesForWilaya(wilayaInput) {
   if (!wilayaInput) return [];
   const codeMatch = String(wilayaInput).match(/^(\d{2})/);
   const code = codeMatch ? codeMatch[1] : "16";
-  const rawAgencies = ZR_AGENCIES[code] || [];
+  const effectiveCode = (ZR_AGENCIES[code] && ZR_AGENCIES[code].length > 0)
+    ? code
+    : (ZR_PARENT_WILAYA_59_69[code] || code);
+  const rawAgencies = ZR_AGENCIES[effectiveCode] || [];
   const agencies = rawAgencies.filter(a => a.isPickupPoint !== false && a.type !== 'sorting-center-hub');
   if (agencies.length > 0) return agencies;
   const nameAr = String(wilayaInput).split("-")[1]?.trim() || wilayaInput;

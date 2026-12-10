@@ -128,18 +128,36 @@ const WILAYAS_MAP = {
   '55': 'Touggourt', 'تقرت': 'Touggourt',
   '56': 'Djanet', 'جانت': 'Djanet',
   '57': 'El M\'Ghair', 'المغير': 'El M\'Ghair',
-  '58': 'El Meniaa', 'المنيعة': 'El Meniaa'
+  '58': 'El Meniaa', 'المنيعة': 'El Meniaa',
+  // 11 New Wilayas (Law 26-06 / 2026) mapped to their Yalidine/ZR parent wilayas for 100% carrier API compatibility
+  '59': 'Laghouat', 'أفلو': 'Laghouat', 'آفلو': 'Laghouat', 'aflou': 'Laghouat',
+  '60': 'Batna', 'بريكة': 'Batna', 'barika': 'Batna',
+  '61': 'Biskra', 'القنطرة': 'Biskra', 'el kantara': 'Biskra',
+  '62': 'Tébessa', 'بئر العاتر': 'Tébessa', 'bir el ater': 'Tébessa',
+  '63': 'Tlemcen', 'العريشة': 'Tlemcen', 'el aricha': 'Tlemcen',
+  '64': 'Tiaret', 'قصر الشلالة': 'Tiaret', 'ksar chellala': 'Tiaret',
+  '65': 'Djelfa', 'عين وسارة': 'Djelfa', 'ain oussera': 'Djelfa', 'aïn oussera': 'Djelfa',
+  '66': 'Djelfa', 'مسعد': 'Djelfa', 'messaad': 'Djelfa',
+  '67': 'Médéa', 'قصر البخاري': 'Médéa', 'ksar el boukhari': 'Médéa',
+  '68': 'M\'Sila', 'بوسعادة': 'M\'Sila', 'bou saada': 'M\'Sila', 'bou saâda': 'M\'Sila',
+  '69': 'El Bayadh', 'الأبيض سيدي الشيخ': 'El Bayadh', 'el abiodh sidi cheikh': 'El Bayadh'
 };
 
 function normalizeWilaya(rawWilaya) {
   if (!rawWilaya) return 'Alger';
-  const clean = String(rawWilaya).replace(/^\d+[\s\-_]*/, '').trim().toLowerCase();
+  const rawStr = String(rawWilaya).trim();
+  const leadingCode = rawStr.match(/^0?(\d{1,2})\b/);
+  if (leadingCode && WILAYAS_MAP[leadingCode[1]]) {
+    return WILAYAS_MAP[leadingCode[1]];
+  }
+  const clean = rawStr.replace(/^\d+[\s\-_]*/, '').trim().toLowerCase();
   for (const [key, val] of Object.entries(WILAYAS_MAP)) {
+    if (/^\d+$/.test(key)) continue;
     if (clean === key.toLowerCase() || clean.includes(key.toLowerCase()) || key.toLowerCase().includes(clean)) {
       return val;
     }
   }
-  return String(rawWilaya).replace(/^\d+[\s\-_]*/, '').trim() || 'Alger';
+  return rawStr.replace(/^\d+[\s\-_]*/, '').trim() || 'Alger';
 }
 
 function normalizeCommune(rawCommune, wilayaName) {

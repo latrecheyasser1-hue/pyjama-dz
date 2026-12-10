@@ -342,6 +342,72 @@ export const CHLEF_DELIVERY_RATES = [
     { provider: "Yalidine Express", type: "À domicile", price: 1200, note: "توصيل لباب المنزل - ياليدين" },
     { provider: "ZR Express", type: "Au bureau", price: 670, note: "نقطة استلام ZR Express" },
     { provider: "ZR Express", type: "À domicile", price: 1000, note: "توصيل سريع لباب المنزل - ZR" }
+  ]},
+  { code: "59", name: "Aflou", nameAr: "أفلو", parentCode: "03", options: [
+    { provider: "Yalidine Express", type: "Au bureau", price: 950, note: "مكتب ياليدين أفلو / الأغواط (Stop Desk)" },
+    { provider: "Yalidine Express", type: "À domicile", price: 1100, note: "توصيل لباب المنزل - ياليدين" },
+    { provider: "ZR Express", type: "Au bureau", price: 600, note: "نقطة استلام ZR Express" },
+    { provider: "ZR Express", type: "À domicile", price: 900, note: "توصيل سريع لباب المنزل - ZR" }
+  ]},
+  { code: "60", name: "Barika", nameAr: "بريكة", parentCode: "05", options: [
+    { provider: "Yalidine Express", type: "Au bureau", price: 800, note: "مكتب ياليدين بريكة / باتنة (Stop Desk)" },
+    { provider: "Yalidine Express", type: "À domicile", price: 1000, note: "توصيل لباب المنزل - ياليدين" },
+    { provider: "ZR Express", type: "Au bureau", price: 450, note: "نقطة استلام ZR Express" },
+    { provider: "ZR Express", type: "À domicile", price: 800, note: "توصيل سريع لباب المنزل - ZR" }
+  ]},
+  { code: "61", name: "El Kantara", nameAr: "القنطرة", parentCode: "07", options: [
+    { provider: "Yalidine Express", type: "Au bureau", price: 950, note: "مكتب ياليدين القنطرة / بسكرة (Stop Desk)" },
+    { provider: "Yalidine Express", type: "À domicile", price: 1150, note: "توصيل لباب المنزل - ياليدين" },
+    { provider: "ZR Express", type: "Au bureau", price: 600, note: "نقطة استلام ZR Express" },
+    { provider: "ZR Express", type: "À domicile", price: 900, note: "توصيل سريع لباب المنزل - ZR" }
+  ]},
+  { code: "62", name: "Bir El Ater", nameAr: "بئر العاتر", parentCode: "12", options: [
+    { provider: "Yalidine Express", type: "Au bureau", price: 950, note: "مكتب ياليدين بئر العاتر / تبسة (Stop Desk)" },
+    { provider: "Yalidine Express", type: "À domicile", price: 1150, note: "توصيل لباب المنزل - ياليدين" },
+    { provider: "ZR Express", type: "Au bureau", price: 450, note: "نقطة استلام ZR Express" },
+    { provider: "ZR Express", type: "À domicile", price: 850, note: "توصيل سريع لباب المنزل - ZR" }
+  ]},
+  { code: "63", name: "El Aricha", nameAr: "العريشة", parentCode: "13", options: [
+    { provider: "Yalidine Express", type: "Au bureau", price: 800, note: "مكتب ياليدين العريشة / تلمسان (Stop Desk)" },
+    { provider: "Yalidine Express", type: "À domicile", price: 950, note: "توصيل لباب المنزل - ياليدين" },
+    { provider: "ZR Express", type: "Au bureau", price: 500, note: "نقطة استلام ZR Express" },
+    { provider: "ZR Express", type: "À domicile", price: 800, note: "توصيل سريع لباب المنزل - ZR" }
+  ]},
+  { code: "64", name: "Ksar Chellala", nameAr: "قصر الشلالة", parentCode: "14", options: [
+    { provider: "Yalidine Express", type: "Au bureau", price: 800, note: "مكتب ياليدين قصر الشلالة / تيارت (Stop Desk)" },
+    { provider: "Yalidine Express", type: "À domicile", price: 1000, note: "توصيل لباب المنزل - ياليدين" },
+    { provider: "ZR Express", type: "Au bureau", price: 450, note: "نقطة استلام ZR Express" },
+    { provider: "ZR Express", type: "À domicile", price: 700, note: "توصيل سريع لباب المنزل - ZR" }
+  ]},
+  { code: "65", name: "Aïn Oussera", nameAr: "عين وسارة", parentCode: "17", options: [
+    { provider: "Yalidine Express", type: "Au bureau", price: 950, note: "مكتب ياليدين عين وسارة / الجلفة (Stop Desk)" },
+    { provider: "Yalidine Express", type: "À domicile", price: 1150, note: "توصيل لباب المنزل - ياليدين" },
+    { provider: "ZR Express", type: "Au bureau", price: 600, note: "نقطة استلام ZR Express" },
+    { provider: "ZR Express", type: "À domicile", price: 900, note: "توصيل سريع لباب المنزل - ZR" }
+  ]},
+  { code: "66", name: "Messaad", nameAr: "مسعد", parentCode: "17", options: [
+    { provider: "Yalidine Express", type: "Au bureau", price: 950, note: "مكتب ياليدين مسعد / الجلفة (Stop Desk)" },
+    { provider: "Yalidine Express", type: "À domicile", price: 1150, note: "توصيل لباب المنزل - ياليدين" },
+    { provider: "ZR Express", type: "Au bureau", price: 600, note: "نقطة استلام ZR Express" },
+    { provider: "ZR Express", type: "À domicile", price: 900, note: "توصيل سريع لباب المنزل - ZR" }
+  ]},
+  { code: "67", name: "Ksar El Boukhari", nameAr: "قصر البخاري", parentCode: "26", options: [
+    { provider: "Yalidine Express", type: "Au bureau", price: 800, note: "مكتب ياليدين قصر البخاري / المدية (Stop Desk)" },
+    { provider: "Yalidine Express", type: "À domicile", price: 1000, note: "توصيل لباب المنزل - ياليدين" },
+    { provider: "ZR Express", type: "Au bureau", price: 450, note: "نقطة استلام ZR Express" },
+    { provider: "ZR Express", type: "À domicile", price: 750, note: "توصيل سريع لباب المنزل - ZR" }
+  ]},
+  { code: "68", name: "Bou Saâda", nameAr: "بوسعادة", parentCode: "28", options: [
+    { provider: "Yalidine Express", type: "Au bureau", price: 800, note: "مكتب ياليدين بوسعادة / المسيلة (Stop Desk)" },
+    { provider: "Yalidine Express", type: "À domicile", price: 1050, note: "توصيل لباب المنزل - ياليدين" },
+    { provider: "ZR Express", type: "Au bureau", price: 500, note: "نقطة استلام ZR Express" },
+    { provider: "ZR Express", type: "À domicile", price: 800, note: "توصيل سريع لباب المنزل - ZR" }
+  ]},
+  { code: "69", name: "El Abiodh Sidi Cheikh", nameAr: "الأبيض سيدي الشيخ", parentCode: "32", options: [
+    { provider: "Yalidine Express", type: "Au bureau", price: 1700, note: "مكتب ياليدين الأبيض سيدي الشيخ / البيض (Stop Desk)" },
+    { provider: "Yalidine Express", type: "À domicile", price: 2000, note: "توصيل لباب المنزل - ياليدين" },
+    { provider: "ZR Express", type: "Au bureau", price: 600, note: "نقطة استلام ZR Express" },
+    { provider: "ZR Express", type: "À domicile", price: 1050, note: "توصيل سريع لباب المنزل - ZR" }
   ]}
 ];
 

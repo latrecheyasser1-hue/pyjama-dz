@@ -41,7 +41,14 @@ export const ALGERIA_WILAYAS = [
   "31 - Oran (وهران)", "32 - El Bayadh", "33 - Illizi", "34 - Bordj Bou Arréridj", "35 - Boumerdès",
   "36 - El Tarf", "37 - Tindouf", "38 - Tissemsilt", "39 - El Oued", "40 - Khenchela",
   "41 - Souk Ahras", "42 - Tipaza", "43 - Mila", "44 - Aïn Defla", "45 - Naâma",
-  "46 - Aïn Témouchent", "47 - Ghardaïa", "48 - Relizane"
+  "46 - Aïn Témouchent", "47 - Ghardaïa", "48 - Relizane",
+  "49 - Timimoun", "50 - Bordj Badji Mokhtar", "51 - Ouled Djellal", "52 - Béni Abbès",
+  "53 - In Salah", "54 - In Guezzam", "55 - Touggourt", "56 - Djanet",
+  "57 - El M'Ghair", "58 - El Meniaa",
+  "59 - Aflou (أفلو)", "60 - Barika (بريكة)", "61 - El Kantara (القنطرة)",
+  "62 - Bir El Ater (بئر العاتر)", "63 - El Aricha (العريشة)", "64 - Ksar Chellala (قصر الشلالة)",
+  "65 - Aïn Oussera (عين وسارة)", "66 - Messaad (مسعد)", "67 - Ksar El Boukhari (قصر البخاري)",
+  "68 - Bou Saâda (بوسعادة)", "69 - El Abiodh Sidi Cheikh (الأبيض سيدي الشيخ)"
 ];
 
 export const INITIAL_ORDERS = [];

@@ -83,7 +83,7 @@ export default function DeliveryTariffsModal({ isOpen, onClose }) {
             <span style={{ fontSize: '1.8rem' }}>🚚</span>
             <div>
               <h2 style={{ fontSize: '1.4rem', fontWeight: 900, margin: 0, color: '#FFFFFF' }}>
-                Tarifs de livraison par wilaya / أسعار التوصيل 58 ولاية
+                Tarifs de livraison par wilaya / أسعار التوصيل 69 ولاية
               </h2>
               <p style={{ fontSize: '0.88rem', color: '#FDA4AF', margin: 0, fontWeight: 700 }}>
                 أسعار رسمية محدثة لجميع الولايات الجزائرية

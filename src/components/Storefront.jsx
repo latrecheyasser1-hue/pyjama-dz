@@ -2122,7 +2122,7 @@ function ProductDetailPage({ product, products, categoriesList, onBack, onAddToC
             <div className="guarantee-item">
               <Truck size={20} style={{ marginLeft: '10px' }} />
               <div>
-                <h4>توصيل سريع لـ 58 ولاية</h4>
+                <h4>توصيل سريع لـ 69 ولاية</h4>
                 <p>Livraison rapide à domicile</p>
               </div>
             </div>
@@ -4699,7 +4699,7 @@ export default function Storefront({ products, orders = [], settings, onPlaceOrd
                 </p>
                 <ul style={{ paddingRight: '20px', color: '#334155', fontSize: '1rem', lineHeight: 1.8, margin: 0 }}>
                   <li style={{ marginBottom: '8px' }}>تأكيد الطلبيات عبر رسائل الواتساب (WhatsApp) أو الاتصال الهاتفي قبل الشحن.</li>
-                  <li style={{ marginBottom: '8px' }}>تنسيق عملية التوصيل مع شركائنا المعتمدين في الشحن واللوجستيات عبر الـ 58 ولاية.</li>
+                  <li style={{ marginBottom: '8px' }}>تنسيق عملية التوصيل مع شركائنا المعتمدين في الشحن واللوجستيات عبر الـ 69 ولاية.</li>
                   <li style={{ marginBottom: '8px' }}>تقديم الدعم الفني وتلقي الاستفسارات عبر الواتساب والمكالمات الهاتفية.</li>
                   <li>متابعة حالة الطلب والتعامل مع أي طلبات إرجاع أو استبدال بمرونة تامة.</li>
                 </ul>
@@ -4807,7 +4807,7 @@ export default function Storefront({ products, orders = [], settings, onPlaceOrd
               {/* Section 4 */}
               <div style={{ background: '#FFFFFF', borderRadius: '24px', padding: '32px 28px', boxShadow: '0 10px 30px rgba(0,0,0,0.04)', border: '1px solid #E2E8F0', marginBottom: '20px' }}>
                 <h2 style={{ fontSize: '1.3rem', fontWeight: 900, color: 'var(--burgundy-dark)', marginBottom: '14px', display: 'flex', alignItems: 'center', gap: '10px' }}>
-                  <span>🚚</span> 4. الشحن والتوصيل لـ 58 ولاية (Livraison 58 Wilayas)
+                  <span>🚚</span> 4. الشحن والتوصيل لـ 69 ولاية (Livraison 69 Wilayas)
                 </h2>
                 <p style={{ fontSize: '1.02rem', color: '#334155', lineHeight: 1.8, margin: '0 0 10px 0' }}>
                   نحن نوفر خدمة التوصيل السريع لكافة الولايات الـ 58 في الجزائر:
@@ -4863,7 +4863,7 @@ export default function Storefront({ products, orders = [], settings, onPlaceOrd
                   ← العودة للمتجر (Retour à la boutique)
                 </button>
                 <h1 style={{ fontSize: '2.2rem', fontWeight: 900, color: 'var(--burgundy-dark)', margin: '0 0 10px 0', letterSpacing: '-0.5px' }}>
-                  Tarifs de livraison — أسعار التوصيل لـ 58 ولاية 🚚
+                  Tarifs de livraison — أسعار التوصيل لـ 69 ولاية 🚚
                 </h1>
                 <p style={{ fontSize: '1.05rem', color: '#E11D48', fontWeight: 800, margin: 0, lineHeight: 1.6 }}>
                   أسعار رسمية محدثة ومضبوطة لجميع الولايات الجزائرية (Yalidine & ZR Express)
@@ -4879,7 +4879,7 @@ export default function Storefront({ products, orders = [], settings, onPlaceOrd
 
               {/* Call To Action */}
               <div style={{ background: 'linear-gradient(135deg, #FFF5F7 0%, #FFE4E6 100%)', border: '1px solid #FECDD3', padding: '32px 24px', borderRadius: '24px', textAlign: 'center', boxShadow: '0 8px 24px rgba(225, 29, 72, 0.08)', marginTop: '24px' }}>
-                <h3 style={{ fontSize: '1.3rem', fontWeight: 900, color: 'var(--burgundy-dark)', margin: '0 0 10px 0' }}>توصيل سريع لـ 58 ولاية مع خدمة الدفع عند الاستلام</h3>
+                <h3 style={{ fontSize: '1.3rem', fontWeight: 900, color: 'var(--burgundy-dark)', margin: '0 0 10px 0' }}>توصيل سريع لـ 69 ولاية مع خدمة الدفع عند الاستلام</h3>
                 <p style={{ fontSize: '0.95rem', color: '#9F1239', fontWeight: 700, margin: '0 0 20px 0' }}>مع إمكانية فتح الطرد وفحص المنتجات قبل الدفع</p>
                 <button 
                   onClick={() => { setActivePage(null); window.scrollTo({ top: 0, behavior: 'smooth' }); }}
@@ -5369,7 +5369,7 @@ export default function Storefront({ products, orders = [], settings, onPlaceOrd
         <div className="footer-trust-badges-bar">
           <div className="footer-trust-badge-item" onClick={() => { setActivePage('tariffs'); window.scrollTo({ top: 0, behavior: 'smooth' }); }} style={{ cursor: 'pointer' }}>
             <span>🚚</span>
-            <span>Livraison 58 wilayas (Tarifs)</span>
+            <span>Livraison 69 wilayas (Tarifs)</span>
           </div>
           <div className="footer-trust-badge-item">
             <span>💰</span>
